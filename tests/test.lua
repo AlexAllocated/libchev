@@ -58,7 +58,7 @@ Test("private copies in either load order cannot replace each other", function()
 		Equal(second.LibChev, b)
 		assert(a ~= b)
 		a.VERSION, a.AppendLog = "older-fixture", nil
-		Equal(b.VERSION, "1.3.1")
+		Equal(b.VERSION, "1.4.0")
 		Equal(type(b.AppendLog), "function")
 	end
 end)
@@ -692,7 +692,7 @@ Test("environment and diagnostic header sanitize client primitives", function()
 	Equal(env.build, "unknown")
 	Equal(env.locale, nil)
 	local text = T.DiagnosticReport("Fixture", "2", env):Text()
-	assert(text:find("library=libchev 1.3.1", 1, true))
+	assert(text:find("library=libchev 1.4.0", 1, true))
 	assert(text:find("client.locale=unknown", 1, true))
 end)
 Test("translation accepts only readable strings and falls back without foreign access", function()
@@ -760,6 +760,24 @@ Test("translation accepts only readable strings and falls back without foreign a
 		end,
 	}))
 	Equal(isolated.Translate(policy, "Close"), "Fermer")
+end)
+
+Test("patch note buttons use the invite of their own skin", function()
+	local lib = Load({})
+	local function skin(url)
+		local owner = {}
+		lib.UsePatchNotes(owner, {
+			discordURL = url, canOpenDiscord = function() return true end,
+			discordFallback = function() error("unexpected fallback") end,
+		})
+		function owner:RenderDiscordSupportLink(link) self.opened = link; return true end
+		return owner, owner:CreatePatchNotesDiscordButton(function(click) return click end)
+	end
+	local a, clickA = skin("https://discord.gg/abc")
+	local b, clickB = skin("https://discord.gg/xyz")
+	clickB(); clickA()
+	Equal(a.opened, "https://discord.gg/abc")
+	Equal(b.opened, "https://discord.gg/xyz")
 end)
 
 assert(loadfile(root .. "/tests/test_window.lua"))(Test, Equal, Load)

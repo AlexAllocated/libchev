@@ -2,7 +2,7 @@
 -- Private embedding: every addon receives its own library through its loader
 -- namespace. No global registry, Blizzard mutation, hooks, events or saved data.
 local _, namespace = ...
-local LibChev = { VERSION = "1.3.1", API_VERSION = 1 }
+local LibChev = { VERSION = "1.4.0", API_VERSION = 1 }
 local unpackValues = unpack or table.unpack
 local secret = type(issecretvalue) == "function" and issecretvalue or nil
 local accessible = type(canaccessvalue) == "function" and canaccessvalue or nil
@@ -609,6 +609,297 @@ function LibChev.NewWelcomeController(policy)
 		return printed
 	end
 	return controller
+end
+
+-- Each addon supplies its own account store, release content, restrictions and skin.
+-- Installing the manager creates no frames and registers no global events.
+local PatchNotes = {}
+
+function LibChev.UsePatchNotes(owner, policy)
+	assert(type(policy.discordURL) == "string" and policy.discordURL:match("^https://discord%.gg/[%w%-]+$"), "Discord invite required")
+	owner.patchNotesPolicy = policy
+	for name, method in pairs(PatchNotes) do owner[name] = method end
+end
+
+local function noteNumber(value)
+	if not LibChev.CanAccess(value) then return nil end
+	if type(value) == "string" then value = tonumber(value) end
+	return LibChev.Number(value)
+end
+
+function PatchNotes:OpenDiscordSupport()
+	local policy = self.patchNotesPolicy
+	if not policy.canOpenDiscord(self) then return false end
+	local ok, shown = pcall(self.RenderDiscordSupportLink, self, policy.discordURL)
+	if not ok or shown ~= true then
+		policy.discordFallback(self, policy.discordURL)
+		return false
+	end
+	return true
+end
+
+-- Both skins draw their own button; the click always uses its owner's invite.
+function PatchNotes:CreatePatchNotesDiscordButton(createButton, afterOpen)
+	return createButton(function()
+		if self:OpenDiscordSupport() and afterOpen then afterOpen() end
+	end)
+end
+
+function PatchNotes:GetReleaseNotesSeries(version)
+	local text = LibChev.Text(version, ""):match("^%s*(.-)%s*$")
+	local major, minor, patch, suffix = text:match("^(%d+)%.(%d+)%.(%d+)(.*)$")
+	if not major or (suffix ~= "" and not suffix:match("^%-alpha%.%d+$") and not suffix:match("^%-beta%.%d+$")) then
+		return nil
+	end
+	major, minor, patch = noteNumber(major), noteNumber(minor), noteNumber(patch)
+	if not major or not minor or not patch then
+		return nil
+	end
+	return major, minor, patch, suffix
+end
+
+function PatchNotes:ShouldShowReleaseNotes(version, announcementID)
+	if self.patchNotesPolicy.setupPending and self.patchNotesPolicy.setupPending(self) then return false end
+	local global = self.patchNotesPolicy.account(self)
+	if type(global) ~= "table" then
+		return false
+	end
+	local major, minor = self:GetReleaseNotesSeries(version)
+	if not major then
+		return false
+	end
+	if announcementID then
+		return not (global.seenLoginAnnouncements and global.seenLoginAnnouncements[announcementID])
+	end
+	if rawget(self, "loginPromoPresented") or self.patchNotesPolicy.automatic(self) == false then return false end
+	local seenMajor, seenMinor = self:GetReleaseNotesSeries(global.releaseNotesSeenVersion)
+	return not seenMajor or major > seenMajor or (major == seenMajor and minor > seenMinor)
+end
+
+function PatchNotes:GetCurrentReleaseNotes()
+	local version = self:GetAddonVersion()
+	local notes = self.patchNotesPolicy.current(self)
+	local translated = self.releaseNotesByLocale and self.releaseNotesByLocale[self.patchNotesPolicy.locale(self)]
+	if translated and notes and translated.version == notes.version then notes = translated end
+	-- Silent patches keep the latest published guide available without inventing
+	-- a new history entry or relabeling older notes as the current patch.
+	if type(notes) == "table" and notes.version == version and notes.welcome == ""
+		and type(notes.sections) == "table" and #notes.sections == 0 then
+		local locale = self.patchNotesPolicy.locale(self) or "enUS"
+		for _, entry in ipairs(rawget(self, "releaseNotesHistory") or {}) do
+			local archived = type(entry.locales) == "table" and (entry.locales[locale] or entry.locales.enUS)
+			if type(archived) == "table" and archived.version == entry.version
+				and self:GetReleaseNotesSeries(entry.version) and type(archived.welcome) == "string"
+				and archived.welcome ~= "" and type(archived.sections) == "table" and #archived.sections > 0 then
+				return archived, entry.version
+			end
+		end
+	end
+	if
+		not self:GetReleaseNotesSeries(version)
+		or type(notes) ~= "table"
+		or notes.version ~= version
+		or type(notes.welcome) ~= "string"
+		or notes.welcome == ""
+		or type(notes.sections) ~= "table"
+		or #notes.sections == 0
+	then
+		return nil
+	end
+	return notes, version
+end
+
+function PatchNotes:GetReleaseNotesCatalog(notes, version)
+	local dates = rawget(self, "releaseNotesDates") or {}
+	local entries = { { notes = notes, version = version, date = dates[version] } }
+	local locale = self.patchNotesPolicy.locale(self) or "enUS"
+	if locale == "enGB" then locale = "enUS" end
+	local seen = { [version] = true }
+	for _, entry in ipairs(rawget(self, "releaseNotesHistory") or {}) do
+		local archived = type(entry.locales) == "table" and (entry.locales[locale] or entry.locales.enUS)
+		if type(archived) == "table" and self:GetReleaseNotesSeries(entry.version)
+			and not seen[entry.version] and archived.version == entry.version then
+			entries[#entries + 1] = {
+				notes = archived, version = entry.version, date = entry.date,
+				englishOnly = locale ~= "enUS" and not entry.locales[locale],
+			}
+			seen[entry.version] = true
+		end
+	end
+	-- Navigate by major/minor series. Within a page, read the original feature
+	-- release first, followed by each patch in version order.
+	table.sort(entries, function(a, b)
+		local am, an, ap, as = self:GetReleaseNotesSeries(a.version)
+		local bm, bn, bp, bs = self:GetReleaseNotesSeries(b.version)
+		if am ~= bm then return am > bm end
+		if an ~= bn then return an > bn end
+		if ap ~= bp then return ap > bp end
+		local function Stage(suffix)
+			if suffix == "" then return 3, 0 end
+			return suffix:find("beta", 1, true) and 2 or 1, tonumber(suffix:match("%d+$")) or 0
+		end
+		local ar, av = Stage(as)
+		local br, bv = Stage(bs)
+		return ar > br or (ar == br and av > bv)
+	end)
+	local pages, bySeries = {}, {}
+	for _, entry in ipairs(entries) do
+		local major, minor = self:GetReleaseNotesSeries(entry.version)
+		local key = major .. "." .. minor
+		local page = bySeries[key]
+		if not page then
+			page = { version = entry.version, releases = {} }
+			bySeries[key], pages[#pages + 1] = page, page
+		end
+		table.insert(page.releases, 1, entry)
+	end
+	for _, page in ipairs(pages) do
+		local first = page.releases[1]
+		page.notes, page.date, page.englishOnly = first.notes, first.date, first.englishOnly
+		page.displayVersion = first.version == page.version and page.version
+			or first.version .. " - " .. page.version
+	end
+	return pages
+end
+
+function PatchNotes:ShowReleaseNotesPage(index, history)
+	local browser = rawget(self, "releaseNotesBrowser")
+	index = noteNumber(index)
+	if not browser or not index or index ~= math.floor(index) or not browser.entries[index]
+		or not self:CanPresentReleaseNotes() then return false end
+	local oldIndex, oldHistory = browser.index, browser.history
+	browser.index, browser.history = index, history == true
+	local entry = browser.entries[index]
+	local ok, shown = pcall(self.RenderReleaseNotesWindow, self, entry.notes, entry.version, false)
+	if not ok or shown ~= true then
+		browser.index, browser.history = oldIndex, oldHistory
+		return false
+	end
+	-- Browsing history never acknowledges an upgrade or changes startup state.
+	return true
+end
+
+function PatchNotes:CreateReleaseNotesWakeFrame()
+	-- No foreign parent or hooks. The short-lived listener also works while
+	-- runtime announcements are disabled or UIParent is temporarily hidden.
+	return CreateFrame("Frame")
+end
+
+function PatchNotes:StopReleaseNotesWakeup()
+	self.pendingReleaseNotes = nil
+	local frame = rawget(self, "releaseNotesWakeFrame")
+	if frame and LibChev.CanMutateOwnedRegion(frame) then
+		frame:SetScript("OnUpdate", nil)
+		frame:UnregisterAllEvents()
+	end
+end
+
+function PatchNotes:PresentReleaseNotes(notes, version, automatic, preview)
+	if not notes or not self:CanPresentReleaseNotes() then
+		if not automatic then
+			self.patchNotesPolicy.warning(self, "restricted")
+		end
+		return false
+	end
+	local global = self.patchNotesPolicy.account(self)
+	local seenMajor, seenMinor = self:GetReleaseNotesSeries(global and global.releaseNotesSeenVersion)
+	local previousBrowser = rawget(self, "releaseNotesBrowser")
+	self.releaseNotesBrowser = nil
+	if not notes.announcement then
+		self.releaseNotesBrowser = { entries = self:GetReleaseNotesCatalog(notes, version), index = 1, history = false }
+	end
+	-- Contain a partial installation or a failed UI build without breaking login.
+	-- The renderer guards native access itself; pcall is not a taint barrier.
+	local entry = self.releaseNotesBrowser and self.releaseNotesBrowser.entries[1]
+	local ok, shown = pcall(self.RenderReleaseNotesWindow, self, entry and entry.notes or notes,
+		entry and entry.version or version, seenMajor == nil)
+	if not ok or shown ~= true then
+		self.releaseNotesBrowser = previousBrowser
+		if not automatic then
+			self.patchNotesPolicy.warning(self, "render")
+		end
+		return false
+	end
+	local major, minor = self:GetReleaseNotesSeries(version)
+	if not preview and global and notes.announcementID then
+		global.seenLoginAnnouncements = global.seenLoginAnnouncements or {}
+		global.seenLoginAnnouncements[notes.announcementID] = true
+		self.loginPromoPresented = true
+	elseif not preview and global and major and (not seenMajor or major > seenMajor or (major == seenMajor and minor >= seenMinor)) then
+		-- Record only a successfully visible window; never lower the remembered
+		-- release series on a downgrade, or repeat for another character/profile.
+		global.releaseNotesSeenVersion = version
+	end
+	self.releaseNotesAutomatic = automatic == true
+	if not preview then self:StopReleaseNotesWakeup() end
+	if self.patchNotesPolicy.onPresented then self.patchNotesPolicy.onPresented(self, notes, automatic) end
+	return true
+end
+
+function PatchNotes:OpenReleaseNotes(automatic)
+	local notes, version
+	if automatic then notes, version = self:GetLoginReleaseContent()
+	else notes, version = self:GetCurrentReleaseNotes() end
+	return self:PresentReleaseNotes(notes, version, automatic, false)
+end
+
+function PatchNotes:TryPendingReleaseNotes()
+	local pending = rawget(self, "pendingReleaseNotes")
+	if not pending then
+		return false
+	end
+	local notes, version = self:GetLoginReleaseContent()
+	local samePromo = notes and notes.announcementID and notes.announcementID == pending.announcementID
+	if self.isLoggingOut or not notes or (version ~= pending.version and not samePromo)
+		or not self:ShouldShowReleaseNotes(version, notes.announcementID) then
+		self:StopReleaseNotesWakeup()
+		return false
+	end
+	if not self:CanPresentReleaseNotes() then
+		return false
+	end
+	-- Poll only for presentation eligibility, not failed render attempts. A
+	-- failed build may retry on a release event or an explicit user request.
+	local frame = rawget(self, "releaseNotesWakeFrame")
+	if frame and LibChev.CanMutateOwnedRegion(frame) then
+		frame:SetScript("OnUpdate", nil)
+	end
+	return self:OpenReleaseNotes(true)
+end
+
+function PatchNotes:InitializeReleaseNotes()
+	local notes, version = self:GetLoginReleaseContent()
+	if not self.hasLoggedIn or not notes or not self:ShouldShowReleaseNotes(version, notes.announcementID) then
+		self:StopReleaseNotesWakeup()
+		return false
+	end
+	local frame = rawget(self, "releaseNotesWakeFrame")
+	if not frame then
+		frame = self:CreateReleaseNotesWakeFrame()
+		self.releaseNotesWakeFrame = frame
+	end
+	if not LibChev.CanMutateOwnedRegion(frame) then
+		return false
+	end
+	local pending = { version = version, announcementID = notes.announcementID, elapsed = 0 }
+	self.pendingReleaseNotes = pending
+	frame:SetScript("OnEvent", function()
+		self:TryPendingReleaseNotes()
+	end)
+	for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "ADDON_RESTRICTION_STATE_CHANGED" }) do
+		pcall(frame.RegisterEvent, frame, event)
+	end
+	frame:SetScript("OnUpdate", function(_, elapsed)
+		if rawget(self, "pendingReleaseNotes") ~= pending then
+			return
+		end
+		pending.elapsed = pending.elapsed + math.max(0, noteNumber(elapsed) or 0)
+		if pending.elapsed >= 0.5 then
+			pending.elapsed = 0
+			self:TryPendingReleaseNotes()
+		end
+	end)
+	return self:TryPendingReleaseNotes()
 end
 
 if type(namespace) == "table" then
