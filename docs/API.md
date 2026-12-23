@@ -86,3 +86,12 @@ The adapter preserves native scripts and guards the owned instance's event
 dispatch, including EventButton intrinsic postcalls and dynamically installed
 track release/update handlers. It also releases pressed artwork after deferred
 cancellation. Shared Blizzard mixins and global frames are never modified.
+
+## Local chat tips
+
+Call `LibChev.UseTips(owner, policy)` once per addon before login. The library creates no frames, events or global links. Each addon supplies its own icon texture path, translated label and catalog. Each catalog row needs a unique stable string `id` and translated plain `text`. Optional `feature` and `menu` requirements are checked against the caller's capabilities.
+
+- The adapters `catalog`, `label`, `active`, `startup`, `store` and optional `capabilities` take the calling instance. `active` permits manual draws. `startup` adds the automatic login preference. `store` returns that addon's account table. Optional `random` receives the instance and maximum index.
+- `post` receives the instance and formatted text. Return true after a successful local print to advance `hintPool` in the store. A refill avoids the last ID if possible. Existing progress survives catalog additions and locale changes.
+- Call `owner:ScheduleStartupHint()` on login. `schedule` receives the instance, cancellation owner, callback and delay in seconds. Queue zero delay for the next frame and return whether the queue accepted it. Up to two retries follow two seconds apart. Manual `owner:ShowHint()` uses the same rotation even with automatic tips disabled.
+- For navigation, supply `actions`, a unique lowercase `linkType`, and `canOpen`. Each fixed action has a label callback, a run callback and an optional feature. Register your own local click handler. Pass only the action ID to `HandleHintActionLink`. `ParseHintActionLink` checks a full link payload. Unknown, inaccessible or restricted actions cannot run. Optional `canAccess`, `tooltip` and `onError` adapters support client-specific guards and diagnostics.

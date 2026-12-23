@@ -2,7 +2,7 @@
 -- Private embedding: every addon receives its own library through its loader
 -- namespace. No global registry, Blizzard mutation, hooks, events or saved data.
 local _, namespace = ...
-local LibChev = { VERSION = "1.4.0", API_VERSION = 1 }
+local LibChev = { VERSION = "1.5.0", API_VERSION = 1 }
 local unpackValues = unpack or table.unpack
 local secret = type(issecretvalue) == "function" and issecretvalue or nil
 local accessible = type(canaccessvalue) == "function" and canaccessvalue or nil
@@ -609,6 +609,146 @@ function LibChev.NewWelcomeController(policy)
 		return printed
 	end
 	return controller
+end
+
+-- Chat tips use the consumer's own catalog, account store and chat destination.
+-- Keep all mutable state on the calling instance, including for inherited test fixtures.
+local Tips = {}
+
+function LibChev.UseTips(owner, policy)
+	assert(type(policy.icon) == "string" and policy.icon ~= "", "Tip icon required")
+	for _, key in ipairs({ "catalog", "label", "store", "post", "active", "startup", "schedule" }) do
+		assert(type(policy[key]) == "function", "Missing tip adapter: " .. key)
+	end
+	if policy.actions then
+		assert(policy.linkType:match("^[a-z_]+$") and #policy.linkType <= 30, "Invalid tip link type")
+		assert(type(policy.canOpen) == "function", "Tip navigation requires an availability check")
+	end
+	owner.tipPolicy = policy
+	owner.GetHintCatalog = policy.catalog
+	for name, method in pairs(Tips) do owner[name] = method end
+end
+
+local function TipCapabilities(owner)
+	local read = owner.tipPolicy.capabilities
+	local caps = read and read(owner)
+	return type(caps) == "table" and caps or {}
+end
+
+local function TipAction(owner, id)
+	local p = owner.tipPolicy
+	if not p.actions or not LibChev.CanAccess(id) or (p.canAccess and not p.canAccess(owner, id)) then return end
+	if type(id) == "string" and #id <= 32 and id:match("^[a-z_]+$") then return p.actions[id] end
+end
+
+function Tips:GetHintActionInfo(id)
+	local action = TipAction(self, id)
+	if not action or (action.feature and TipCapabilities(self)[action.feature] ~= true) then return nil end
+	local tooltip = self.tipPolicy.tooltip
+	return { id = id, label = action.label(self), tooltip = tooltip and tooltip(self) }
+end
+
+function Tips:ParseHintActionLink(link)
+	local p = self.tipPolicy
+	if not p.actions or not LibChev.CanAccess(link) or (p.canAccess and not p.canAccess(self, link))
+		or type(link) ~= "string" or #link > 64 then return nil end
+	local id = link:match("^" .. p.linkType .. ":([a-z_]+)$")
+	return TipAction(self, id) and id or nil
+end
+
+function Tips:HandleHintActionLink(id)
+	local p = self.tipPolicy
+	local action = TipAction(self, id)
+	if not action or not self:GetHintActionInfo(id) or not p.active(self) or not p.canOpen(self) then return false end
+	local ok, opened = pcall(action.run, self)
+	if not ok and p.onError then p.onError(self, opened) end
+	return ok and opened ~= false
+end
+
+function Tips:FormatHint(text, label)
+	local p = self.tipPolicy
+	return "|T" .. p.icon .. ":14:14:0:0|t |cffffd100" .. (label or p.label(self)) .. "|r |cfffff2cc" .. text .. "|r"
+end
+
+function Tips:FormatHintEntry(hint)
+	local text = self:FormatHint(hint.text)
+	for _, id in ipairs(hint.actions or {}) do
+		local action = self:GetHintActionInfo(id)
+		if action then
+			text = text .. " |cffffd100|H" .. self.tipPolicy.linkType .. ":" .. action.id .. "|h[" .. action.label .. "]|h|r"
+		end
+	end
+	return text
+end
+
+function Tips:ShowHint()
+	local p = self.tipPolicy
+	if not p.active(self) then return false end
+	local global = p.store(self)
+	if type(global) ~= "table" then return false end
+	local capabilities = TipCapabilities(self)
+	local previous = type(global.hintPool) == "table" and global.hintPool or {}
+	local seenBefore = type(previous.seen) == "table" and previous.seen or {}
+	local seen, eligible, remaining = {}, {}, {}
+	local last
+	for _, hint in ipairs(self:GetHintCatalog()) do
+		-- Iterate our bounded catalog, not potentially corrupt saved data.
+		if seenBefore[hint.id] == true then
+			seen[hint.id] = true
+		end
+		if previous.last == hint.id then
+			last = hint.id
+		end
+		if (not hint.feature or capabilities[hint.feature] == true) and (not hint.menu or capabilities.menu == true) then
+			eligible[#eligible + 1] = hint
+			if not seen[hint.id] then
+				remaining[#remaining + 1] = hint
+			end
+		end
+	end
+	if #eligible == 0 then
+		return false
+	end
+	if #remaining == 0 then
+		seen = {}
+		for _, hint in ipairs(eligible) do
+			-- Avoid the same tip on both sides of a refill. The previous tip
+			-- remains unseen and can be drawn later in this new cycle.
+			if #eligible == 1 or hint.id ~= last then
+				remaining[#remaining + 1] = hint
+			end
+		end
+	end
+	local index
+	if p.random then index = LibChev.Number(p.random(self, #remaining)) else index = math.random(#remaining) end
+	if not index or index % 1 ~= 0 or index < 1 or index > #remaining then
+		index = 1
+	end
+	local hint = remaining[index]
+	if not p.post(self, self:FormatHintEntry(hint)) then
+		return false
+	end
+	-- Drawing uniformly from unseen IDs is a shuffled hat, without storing a
+	-- second order list. Only successfully printed tips consume a draw.
+	seen[hint.id] = true
+	global.hintPool = { seen = seen, last = hint.id }
+	return true
+end
+
+function Tips:ScheduleStartupHint()
+	local p = self.tipPolicy
+	if rawget(self, "startupHintState") or not p.active(self) or not p.startup(self) then return false end
+	local state = { attempts = 0 }
+	self.startupHintState = state
+	local function PrintWhenReady()
+		if rawget(self, "startupHintState") ~= state or state.shown or not p.active(self) or not p.startup(self) then return end
+		state.attempts = state.attempts + 1
+		state.shown = self:ShowHint()
+		if not state.shown and state.attempts < 3 then p.schedule(self, state, PrintWhenReady, 2) end
+	end
+	local queued = p.schedule(self, state, PrintWhenReady, 0)
+	if not queued then self.startupHintState = nil end
+	return queued
 end
 
 -- Each addon supplies its own account store, release content, restrictions and skin.

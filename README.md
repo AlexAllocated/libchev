@@ -2,7 +2,7 @@
 
 Private, embedded Lua utilities for World of Warcraft addons. Each addon loads its own copy into its loader namespace. There is no global registry, shared mutable state, or runtime replacement of another addon's library.
 
-libchev provides bounded structured logs, capped counters, diagnostic reports and a copy window, welcome announcements with feedback links, callback error containment, generation fences, deferred work with injected policies, and a fixture-based test runner. Quest, poison, nameplate, secure-boundary, and lifecycle decisions belong to consumers.
+libchev provides bounded structured logs, capped counters, diagnostic reports and a copy window, local chat tips, welcome announcements with feedback links, callback error containment, generation fences, deferred work with injected policies, and a fixture-based test runner. Quest, poison, nameplate, secure-boundary, and lifecycle decisions belong to consumers.
 
 `NewWelcomeController(policy)` announces once per controller lifetime. Consumers supply their version reader, chat writer, supported-client text, settings command, fixed CurseForge/GitHub URLs, unique link type, public link-registration adapter and UI restriction/ownership policy. `Announce()` emits clickable labels only after successful registration; otherwise it prints full URLs. `HandleLink(link)` accepts only the two exact registered link strings, never arbitrary URL payloads or foreign link/context tables. Each controller owns a separate compact copy window, and denied UI falls back to the fixed URL in chat. Registration and login timing remain consumer decisions. Recreate the controller for a new login/UI session; no SavedVariables are used.
 
@@ -11,7 +11,7 @@ libchev provides bounded structured logs, capped counters, diagnostic reports an
 From a libchev checkout:
 
 ```sh
-python3 scripts/vendor.py /path/to/YourAddon --ref v1.3.1
+python3 scripts/vendor.py /path/to/YourAddon --ref HEAD
 python3 scripts/vendor.py /path/to/YourAddon --check
 ```
 
