@@ -130,6 +130,14 @@ function Lib.NewDiagnosticWizard(policy)
 		if policy.guard then policy.guard(f, f.actions) end
 		return f
 	end
+	local function Ink(label, rgb, light)
+		label:SetTextColor(unpack(rgb))
+		label:SetShadowColor(0, 0, 0, light and 0 or .75)
+	end
+	local function Shade(r, over)
+		local v = r.light and 1 or 0
+		r.fill:SetColorTexture(v, v, v, over and .34 or r.selected and .20 or .075)
+	end
 	local function Row(f, i)
 		if f.rows[i] then return f.rows[i] end
 		local r = Create("Button", f.content)
@@ -144,19 +152,27 @@ function Lib.NewDiagnosticWizard(policy)
 		r.title = Label(r, "GameFontNormal")
 		r.info = Label(r, "GameFontHighlightSmall")
 		r.shine = r:CreateTexture(nil, "HIGHLIGHT")
-		r.shine:SetAllPoints()
-		r.shine:SetColorTexture(1, .8, .32, .16)
+		-- Highlight the edge, keeping the highlight layer off the text.
+		r.shine:SetPoint("TOPRIGHT")
+		r.shine:SetPoint("BOTTOMRIGHT")
+		r.shine:SetWidth(4)
 		r:SetHighlightTexture(r.shine)
 		r:SetScript("OnClick", function()
 			if Allowed(f) and r.action and f:IsShown() and r:IsShown() then r.action() end
 		end)
 		r:SetScript("OnEnter", function()
 			if not Allowed(f) then return end
+			r.over = true
+			Shade(r, true)
 			local y = f.scroll:GetVerticalScroll()
 			if r.top < y then f.scrollTo(r.top)
 			elseif r.top + r:GetHeight() > y + f.scroll:GetHeight() then
 				f.scrollTo(r.top + r:GetHeight() - f.scroll:GetHeight())
 			end
+		end)
+		r:SetScript("OnLeave", function()
+			r.over = nil
+			if Allowed(f) then Shade(r, false) end
 		end)
 		if policy.guard then policy.guard(f, {r}) end
 		f.rows[i] = r
@@ -169,7 +185,9 @@ function Lib.NewDiagnosticWizard(policy)
 		r.action, r.top = item.action, y
 		r:ClearAllPoints()
 		r:SetPoint("TOPLEFT", f.content, "TOPLEFT", left, -y)
-		r.fill:SetColorTexture(0, 0, 0, item.selected and .20 or .075)
+		r.light, r.selected = theme.light, item.selected
+		Shade(r, r.over)
+		r.shine:SetColorTexture(color[1], color[2], color[3], 1)
 		r.rim:SetColorTexture(color[1], color[2], color[3], item.selected and 1 or .46)
 		if item.icon then
 			r.icon:SetTexture(item.icon)
@@ -178,14 +196,14 @@ function Lib.NewDiagnosticWizard(policy)
 			r.icon:Show()
 		else r.icon:Hide() end
 		r.title:SetPoint("TOPLEFT", size > 0 and 56 or 14, -10)
-		r.title:SetTextColor(unpack(color))
+		Ink(r.title, color, theme.light)
 		r.title:SetWidth(width - (size > 0 and 70 or 30))
 		r.title:SetText(item.title)
 		local h = Height(r.title) + 20
 		if item.info and item.info ~= "" then
 			r.info:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -4)
 			r.info:SetWidth(r.title:GetWidth())
-			r.info:SetTextColor(unpack(theme.body))
+			Ink(r.info, theme.body, theme.light)
 			r.info:SetText(item.info)
 			r.info:Show()
 			h = h + Height(r.info) + 4
@@ -204,17 +222,18 @@ function Lib.NewDiagnosticWizard(policy)
 		f.page = page.id
 		f.head:SetPoint("TOPLEFT", f.contentInset, -f.contentTop)
 		f.head:SetWidth(width)
-		f.head:SetTextColor(unpack(theme.heading))
+		Ink(f.head, theme.heading, theme.light)
 		f.head:SetText(page.title)
 		f.body:SetPoint("TOPLEFT", f.head, "BOTTOMLEFT", 0, -7)
 		f.body:SetWidth(width)
-		f.body:SetTextColor(unpack(theme.body))
+		Ink(f.body, theme.body, theme.light)
 		f.body:SetText(page.body)
 		local y = f.contentTop + Height(f.head) + Height(f.body) + 24
 		if page.progress then
 			f.track:SetPoint("TOPLEFT", f.contentInset, -y)
 			f.track:SetSize(width, 5)
-			f.track:SetColorTexture(0, 0, 0, .32)
+			local base = theme.light and 1 or 0
+			f.track:SetColorTexture(base, base, base, .32)
 			f.fill:SetPoint("TOPLEFT", f.track)
 			f.fill:SetSize(math.max(1, width * page.progress), 5)
 			f.fill:SetColorTexture(unpack(theme.success))
@@ -243,7 +262,7 @@ function Lib.NewDiagnosticWizard(policy)
 		if page.report then
 			f.copyText = page.report
 			f.box:SetWidth(w - 16)
-			f.box:SetTextColor(unpack(theme.body))
+			Ink(f.box, theme.body, theme.light)
 			f.box:SetText(page.report)
 			f.box:Show()
 			height = math.max(f.scroll:GetHeight(), f.box:GetHeight() + 12)
