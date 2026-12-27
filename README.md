@@ -26,6 +26,7 @@ Libs\libchev\libchev.lua
 Libs\libchev\Debug.lua
 Libs\libchev\DebugWindow.lua
 Libs\libchev\ReportWindow.lua
+Libs\libchev\DiagnosticWizard.lua
 Libs\libchev\SelfTests.lua
 Core.lua
 ```
@@ -37,7 +38,7 @@ local log = LibChev.NewLog()
 LibChev.AppendLog(log, "Addon initialized", "CORE")
 ```
 
-The core exports `VERSION = "1.3.1"` and `API_VERSION = 1`. Optional modules extend only that same private object. Never load the library via a separate addon or publish the object in a global registry. Different embedded versions may coexist in either addon load order.
+The core exports `VERSION = "1.6.0"` and `API_VERSION = 1`. Optional modules extend only that same private object. Never load the library via a separate addon or publish the object in a global registry. Different embedded versions may coexist in either addon load order.
 
 ## One debug interface across addons
 

@@ -371,6 +371,10 @@ function Controller:BuildDiagnosticExport(...)
 	return report .. heading .. self:GetRecentText(32768 - #report - #heading)
 end
 function Controller:ShowDiagnostics(...)
+	local query = ...
+	if self.policy.openDiagnostics and (query == nil or query == "") then
+		return self.policy.openDiagnostics()
+	end
 	return self:ShowReport(self:BuildDiagnosticExport(...), "Diagnostics")
 end
 function Controller:IsShowingAll()

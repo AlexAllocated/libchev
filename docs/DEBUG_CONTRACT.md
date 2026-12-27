@@ -35,3 +35,33 @@ The console keeps its native texture-only panel borders and tiled marble/rock ar
 ## Consumer translation
 
 Pass `translate = function(sourceEnglishString) ... end` on the controller policy to localize shared controls, help/status text, report headings and test summaries. It is separate from `ui` and receives no self argument. Invalid translations fall back to English. Category/filter identifiers and raw diagnostic/test content retain their original values; only presentation strings are translated. See [LOCALIZATION.md](LOCALIZATION.md) for the English source keys and formatting rules.
+## Guided diagnostics (1.6)
+
+Load DiagnosticWizard.lua in the same private namespace. Set the optional
+debug policy openDiagnostics() to present your wizard for bare diagnostics,
+diag and the debug console button. Explicit queries still use buildReport.
+
+Create one NewDiagnosticWizard(policy) per owner. Call Show(page) with a
+translated title, body, stable id, optional columns and progress fraction,
+rows of {title, info?, action?, icon?, selected?, tone?} and one to three
+actions of {title, action, enabled?}. Supplying report selects a multiline
+copy pane. Show returns false when presentation is blocked and never prints.
+The controller retains the reusable frame in window.
+
+Supply allowed(frameOrNil), createWindow() returning an owned frame with
+contentWidth, contentInset, contentTop and contentBottom, createFrame with
+the WoW signature, close(), and theme() returning body, heading, success
+and row tone RGBs. Optional guard(frame, buttons), fit(frame),
+present(frame, page, reset), scrollBar(frame, scrollTo) and
+syncScroll(frame, offset) adapt navigation, scaling and scrollbars.
+The host schedules checks and handles consent, interruption and dismissal.
+
+CaptureDiagnosticChecks(owner, collectors, encode) invokes each trusted
+collector(owner, fields) in isolation. Use developer-owned field names and
+DiagnosticValue(value, allowedEnums) for export. NewSupportReport(header,
+footer) accepts pre-sanitized line(text, absoluteByteCeiling) and sorted
+section(prefix, fields, previousFields, ceiling). finish() produces a
+bounded text block with omitted count and completeness footer. Consumers
+must never supply free text, identities or raw logs. DiagnosticProgress
+returns completed and total check counts. Only pending and running are
+incomplete.

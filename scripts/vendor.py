@@ -12,7 +12,7 @@ import tempfile
 SOURCE = Path(__file__).resolve().parents[1]
 FILES_V1_0 = ("libchev.lua", "ReportWindow.lua", "SelfTests.lua", "LICENSE")
 FILES = ("libchev.lua", "Debug.lua", "DebugWindow.lua", "ReportWindow.lua", "SelfTests.lua", "LICENSE")
-VERSION_FILES = {"1.0.0": FILES_V1_0, "1.1.0": FILES, "1.1.1": FILES, "1.1.2": FILES, "1.1.3": FILES, "1.2.0": FILES, "1.2.1": FILES, "1.2.2": FILES, "1.2.3": FILES, "1.2.4": FILES, "1.3.0": FILES, "1.3.1": FILES, "1.4.0": FILES, "1.5.0": FILES}
+VERSION_FILES = {"1.0.0": FILES_V1_0, "1.1.0": FILES, "1.1.1": FILES, "1.1.2": FILES, "1.1.3": FILES, "1.2.0": FILES, "1.2.1": FILES, "1.2.2": FILES, "1.2.3": FILES, "1.2.4": FILES, "1.3.0": FILES, "1.3.1": FILES, "1.4.0": FILES, "1.5.0": FILES, "1.6.0": FILES + ("DiagnosticWizard.lua",)}
 REPOSITORY = "https://github.com/AlexAllocated/libchev"
 LEGACY_FILES = ("LibTogether.lua", "ReportWindow.lua", "SelfTests.lua", "LICENSE")
 LEGACY_REPOSITORY = "https://github.com/AlexAllocated/LibTogether"
@@ -107,7 +107,7 @@ def resolve_revision(ref):
 
 
 def source_payloads(revision, *, legacy=False):
-    names = LEGACY_FILES if legacy else FILES
+    names = LEGACY_FILES if legacy else VERSION_FILES["1.6.0"]
     entries = git("ls-tree", "-z", revision, "--", *names).split(b"\0")
     tracked = {}
     for entry in entries:
