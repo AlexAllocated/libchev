@@ -75,3 +75,15 @@ source:After("pending",1,error)
 assert(source:Pending("pending"))
 batch:Stop()
 assert(not source:Pending("pending"))
+-- A cycle spanning multiple listeners and multiple scheduler turns must settle.
+local events={}
+local loop=new(policy,{{name="Toggle",depends={},start=function(f)
+    f:On("Toggle","first",function() events[#events+1]=1; f:Changed("second") end)
+    f:On("Toggle","second",function() events[#events+1]=2; f:Changed("first") end)
+end}})
+for i=1,2 do
+    loop.features.Toggle:Changed("first")
+    assert(loop:Flush()==1 and loop:Flush()==1 and not loop:NextDue())
+end
+assert(table.concat(events)=="1212")
+loop:Stop()

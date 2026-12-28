@@ -141,8 +141,16 @@ function Scope:Changed(topic)
     rt.depth=rt.depth+1
     for i=1,#list do
         local sub=list[i]
-        if sub~=rt.activeKey then
-            sub.owner:At(sub,0,sub.fn,false,sub.owner.rank)
+        -- Carry the originating notification chain across drains. Two listeners
+        -- can otherwise bounce a change back and forth once per frame forever.
+        local origin=rt.notification
+        while origin and origin.key~=sub do origin=origin.parent end
+        if not origin then
+            local queued=sub.owner:At(sub,0,sub.fn,false,sub.owner.rank)
+            if queued or not rt.notification then
+                local job=sub.owner.jobs[sub]
+                job.notification,job.parent=true,rt.notification
+            end
         end
     end
     rt.depth=rt.depth-1
@@ -162,9 +170,9 @@ local function execute(rt,job,now)
     scope.jobs[job.key]=nil
     local metrics,profile=scope.metrics,rt.policy.profile
     local before=profile and profile()
-    rt.activeKey=job.key
+    rt.notification=job.notification and job or nil
     local ok,err=pcall(job.run,scope,now)
-    rt.activeKey=nil
+    rt.notification=nil
     metrics.calls=metrics.calls+1
     if before then
         local duration=math.max(0,profile()-before)
