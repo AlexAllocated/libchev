@@ -29,6 +29,7 @@ Libs\libchev\DebugWindow.lua
 Libs\libchev\ReportWindow.lua
 Libs\libchev\DiagnosticWizard.lua
 Libs\libchev\AddonShowcase.lua
+Libs\libchev\Presets.lua
 Libs\libchev\SelfTests.lua
 Core.lua
 ```
@@ -40,9 +41,11 @@ local log = LibChev.NewLog()
 LibChev.AppendLog(log, "Addon initialized", "CORE")
 ```
 
-The core exports `VERSION = "1.8.0"` and `API_VERSION = 1`. Optional modules extend only that same private object. Never load the library via a separate addon or publish the object in a global registry. Different embedded versions may coexist in either addon load order.
+The core exports `VERSION = "1.9.0"` and `API_VERSION = 1`. Optional modules extend only that same private object. Never load the library via a separate addon or publish the object in a global registry. Different embedded versions may coexist in either addon load order.
 
 ## Optional addon showcase
+
+Load `Presets.lua` for `NewPresetChooser(policy)`. Each consumer supplies ordered definitions, a default id, a localized custom label, scalar values and readers, plus its own pending, available, ready, open and commit callbacks. Bind host-styled cards once with optional previews and detail buttons. Begin each session with the current profile. Only Apply and deliberate first-run Dismiss commit settings. Retry Welcome from the host scheduler while it returns false.
 
 Load `AddonShowcase.lua` to offer a settings card. Call `CreateAddonShowcase(parent, options)` once on demand. Supply a catalog `id`, host-local `icon`, translated `subtitle`, `loaded`, `hint`, up to three `features` pairs of icon path and copy, a styled single-line `link` edit box, a `label(role, text)` factory, and an `isLoaded(id)` adapter. Use an optional `canEdit()` to check host restrictions. The host provides the heading, action buttons and dismissal.
 
