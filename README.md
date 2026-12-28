@@ -23,6 +23,7 @@ Place these entries before your own modules in the addon's TOC:
 
 ```text
 Libs\libchev\libchev.lua
+Libs\libchev\Runtime.lua
 Libs\libchev\Debug.lua
 Libs\libchev\DebugWindow.lua
 Libs\libchev\ReportWindow.lua
@@ -73,3 +74,22 @@ Lua 5.1 is supported. CI checks 5.1 and 5.2. `tests/` contains offline engine si
 Offline success does not establish Retail or Classic/Forever runtime safety. Live client validation is tracked separately.
 
 MIT licensed.
+
+## Feature runtime
+
+Load Runtime.lua after libchev.lua. Each consumer constructs its own
+`NewRuntime(policy, definitions, host)`. Definitions declare a name, a list of
+dependencies and a start function receiving a private scope and the host.
+The host supplies now() in seconds and optionally wake(absoluteDeadlineOrNil),
+profile() in ms, budget in ms, maxJobs and error(feature, error, key).
+Wake must arrange a later Flush(), never call back inline. Stop() cancels
+jobs and releases Own(cleanup) callbacks in reverse dependency order.
+
+Keep mutable data in the owning closure. Store(topic, initial) returns its
+only writer. Expose scalars or immutable projections through Select(source,
+topic, project). Changed(topic) invalidates derived values and queues On
+subscribers in dependency order. Batch combines synchronous edits. At(key,
+deadline, effect) keeps the earliest deadline, After(key, delay, effect)
+replaces it, and Cancel(key) retires it. Effects receive scope and current
+time. Immediate work scheduled during a drain runs on the next drain.
+No Blizzard data or mutable tables should be exchanged between addons.
