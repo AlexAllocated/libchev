@@ -5,7 +5,9 @@ local Lib = ns.LibChev
 local Runtime, Scope = {}, {}
 Runtime.__index, Scope.__index = Runtime, Scope
 local function earlier(a,b)
-    return a.at < b.at or a.at == b.at and a.sequence < b.sequence
+    if a.at~=b.at then return a.at<b.at end
+    if a.priority~=b.priority then return a.priority<b.priority end
+    return a.sequence<b.sequence
 end
 
 -- Indexed priority queue. Rescheduling or cancelling never leaves an idle tombstone.
@@ -46,6 +48,10 @@ local function wake(rt)
     end
 end
 
+function Scope:Pending(key)
+    return self.jobs[key]~=nil
+end
+
 function Scope:Cancel(key)
     local job=self.jobs[key]
     if not job then return false end
@@ -55,7 +61,7 @@ function Scope:Cancel(key)
     return true
 end
 
-function Scope:At(key,at,run,replace)
+function Scope:At(key,at,run,replace,priority)
     local rt=self.runtime
     if rt.stopped then return false end
     assert(type(at)=="number" and at==at and math.abs(at)<math.huge and type(run)=="function")
@@ -64,7 +70,7 @@ function Scope:At(key,at,run,replace)
         self.metrics.merged=self.metrics.merged+1
         if not replace and job.at<=at then return false end
     else
-        job={owner=self,key=key}
+        job={owner=self,key=key,priority=priority or 0}
         self.jobs[key]=job
     end
     rt.sequence=rt.sequence+1
@@ -135,7 +141,9 @@ function Scope:Changed(topic)
     rt.depth=rt.depth+1
     for i=1,#list do
         local sub=list[i]
-        sub.owner:At(sub,0,sub.fn)
+        if sub~=rt.activeKey then
+            sub.owner:At(sub,0,sub.fn,false,sub.owner.rank)
+        end
     end
     rt.depth=rt.depth-1
     wake(rt)
@@ -154,7 +162,9 @@ local function execute(rt,job,now)
     scope.jobs[job.key]=nil
     local metrics,profile=scope.metrics,rt.policy.profile
     local before=profile and profile()
+    rt.activeKey=job.key
     local ok,err=pcall(job.run,scope,now)
+    rt.activeKey=nil
     metrics.calls=metrics.calls+1
     if before then
         local duration=math.max(0,profile()-before)
@@ -208,6 +218,18 @@ function Runtime:Flush(now)
     return count
 end
 
+-- Only aggregate counters for statically registered feature names.
+function Runtime:Metrics(target,prefix,format)
+    for _,scope in ipairs(self.order) do
+        for key,value in pairs(scope.metrics) do
+            if type(value)=="number" then
+                target[prefix..scope.name.."."..key]=format(value)
+            end
+        end
+    end
+    return target
+end
+
 function Runtime:Stop()
     if self.stopped then return end
     self.stopped=true
@@ -239,7 +261,7 @@ function Lib.NewRuntime(policy,definitions,host)
         pending[name]=nil
         local deps={}
         for _,dep in ipairs(spec.depends) do visit(dep); deps[dep]=true end
-        local scope=setmetatable({runtime=rt,name=name,depends=deps,reads={},revisions={},listeners={},
+        local scope=setmetatable({runtime=rt,name=name,rank=#rt.order+1,depends=deps,reads={},revisions={},listeners={},
             jobs={},cleanups={},metrics={calls=0,merged=0,failures=0,ms=0,peak=0}},Scope)
         rt.features[name]=scope
         rt.order[#rt.order+1]=scope

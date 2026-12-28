@@ -55,3 +55,23 @@ local bad=new({now=policy.now,maxJobs=1,error=function() n=n+1 end},definitions)
 bad.features.Data:After(1,0,error); bad.features.Data:After(2,0,error)
 assert(bad:Flush()==1 and n==1); assert(bad:Flush()==1 and n==2)
 print("Runtime dependency order, selectors, isolation, deadlines, reentrancy, failure containment and cleanup passed")
+local notified=""
+local batch=new(policy,{
+    {name="Consumer",depends={"Source"},start=function(f)
+        f:On("Consumer","paint",function() notified=notified.."C"; f:Changed("paint") end)
+    end},
+    {name="Source",depends={},start=function(f)
+        f:On("Source","input",function() notified=notified.."S" end)
+    end}
+})
+batch:Batch(function()
+    batch.features.Consumer:Changed("paint")
+    batch.features.Source:Changed("input")
+end)
+assert(batch:Flush()==2 and notified=="SC" and not batch:NextDue())
+assert(batch:Metrics({},"f.",tostring)["f.Source.calls"]=="1")
+local source=batch.features.Source
+source:After("pending",1,error)
+assert(source:Pending("pending"))
+batch:Stop()
+assert(not source:Pending("pending"))
