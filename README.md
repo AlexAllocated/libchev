@@ -64,6 +64,7 @@ See [API contracts](docs/API.md) and [validation and release checklist](docs/VAL
 ```sh
 lua tests/test.lua
 lua tests/test.lua . reverse
+lua tests/test_runtime.lua
 python3 -m unittest discover -s tests -p 'test_*.py'
 find . -name '*.lua' -exec luac -p {} \;
 git diff --check
@@ -92,4 +93,8 @@ subscribers in dependency order. Batch combines synchronous edits. At(key,
 deadline, effect) keeps the earliest deadline, After(key, delay, effect)
 replaces it, and Cancel(key) retires it. Effects receive scope and current
 time. Immediate work scheduled during a drain runs on the next drain.
+A subscription cannot repeat within its own notification chain, including
+across drains. An independent change starts a fresh chain. Test the same
+feature definitions against two independent clocks before introducing a
+new shared facility.
 No Blizzard data or mutable tables should be exchanged between addons.
