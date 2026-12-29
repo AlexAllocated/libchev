@@ -32,6 +32,7 @@ end
 d:At("a",10,repeatOnce); d:At("a",4,repeatOnce); d:At("a",9,error)
 d:At("b",2,error); assert(armed==2); d:Cancel("b"); assert(armed==4)
 now=4; assert(rt:Flush()==1 and count==1); assert(rt:Flush()==1 and count==2 and not armed)
+now=0
 local fired={}
 for i=1,1000 do
     local id=i
@@ -87,3 +88,19 @@ for i=1,2 do
 end
 assert(table.concat(events)=="1212")
 loop:Stop()
+
+-- Input from outside the drain must share the budget with older deadlines.
+local spent,due=0,0
+now=1
+local busy=new({now=policy.now,budget=2,profile=function() return spent end},
+    {{name="Input",depends={},start=function() end}})
+local input=busy.features.Input
+input:At("due",1,function() due=due+1 end)
+for i=1,600 do
+    input:At("new",0,function() spent=spent+2.1 end)
+    busy:Flush()
+    now=now+1/60
+end
+assert(due==1 and not busy:NextDue())
+assert(not pcall(busy.Batch,busy,error,"test") and busy.batchTime==nil)
+busy:Stop()

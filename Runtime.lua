@@ -65,6 +65,9 @@ function Scope:At(key,at,run,replace,priority)
     local rt=self.runtime
     if rt.stopped then return false end
     assert(type(at)=="number" and at==at and math.abs(at)<math.huge and type(run)=="function")
+    -- Zero means immediate. Retain its real age across frames so a stream
+    -- of fresh notifications cannot always precede overdue deadlines.
+    if at==0 then at=rt.batchTime or rt.policy.now() end
     local job=self.jobs[key]
     if job then
         self.metrics.merged=self.metrics.merged+1
@@ -158,8 +161,11 @@ function Scope:Changed(topic)
 end
 
 function Runtime:Batch(fn,...)
+    local previous=self.batchTime
+    self.batchTime=previous or self.policy.now()
     self.depth=self.depth+1
     local ok,err=pcall(fn,...)
+    self.batchTime=previous
     self.depth=self.depth-1
     wake(self)
     if not ok then error(err,0) end
