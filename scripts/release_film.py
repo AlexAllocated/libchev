@@ -16,6 +16,8 @@ PLAYER = "Libs/libchev/ReleaseFilm.lua"
 DATA = "ReleaseFilmData.lua"
 MEDIA = "Media/ReleaseFilm"
 RECEIPT = "release_film/approval.json"
+SCRIPT = "release_film/script.md"
+SCRIPT_APPROVAL = "release_film/script-approval.json"
 EMPTY = b"-- No release film has been approved yet.\n"
 LOCALES = "enUS esES esMX deDE frFR itIT koKR ptBR ruRU zhCN zhTW".split()
 LIMIT = 10 * 1024 * 1024
@@ -32,8 +34,41 @@ def series(version):
     return match[1]
 
 
-def receipt(files, version, movie):
-    return {"version":version, "preview":movie, "files":{n:sha(data) for n,data in sorted(files.items())}}
+def draft(root):
+    path = root/SCRIPT
+    if not path.is_file() or path.is_symlink():
+        raise ValueError(f"Write {SCRIPT} and share the script with Chev before producing any assets.")
+    text = path.read_text(encoding="utf-8")
+    heading, _, body = text.partition("\n")
+    match = re.fullmatch(r"# .+ (\d+\.\d+\.0)", heading.strip())
+    if not match or not body.strip():
+        raise ValueError("Start script.md with '# AddonName X.Y.0' and include the full script below it.")
+    return text, {"version":match[1], "script":sha(text.encode("utf-8"))}
+
+
+def approve_script(root, review):
+    _, record = draft(root)
+    if review != record["script"]:
+        raise ValueError("The draft changed. Share the revised script and get approval first.")
+    path = root/SCRIPT_APPROVAL
+    if path.is_symlink():
+        raise ValueError("Linked script approval")
+    path.write_text(json.dumps(record, indent=2) + "\n")
+    print("Recorded script approval for", record["version"], "only. The movie still needs review.")
+
+
+def check_script(root, version=None):
+    _, record = draft(root)
+    path = root/SCRIPT_APPROVAL
+    if (not path.is_file() or path.is_symlink() or json.loads(path.read_text()) != record
+            or version is not None and record["version"] != version):
+        raise ValueError("Script approval required for this series. Run python3 scripts/release_film.py draft "
+                         "and wait for Chev to approve the exact script before production.")
+    return record["script"]
+
+
+def receipt(files, version, movie, script):
+    return {"version":version, "preview":movie, "script":script, "files":{n:sha(data) for n,data in sorted(files.items())}}
 
 
 def token(record):
@@ -87,13 +122,16 @@ def check(root, target, ref=None):
 
 def verify(record, files, target):
     problem = ("Release film approval required for " + target +
-               ". Run python3 scripts/release_film.py preview, share the MP4 and wait for Chev's approval.")
+               ". Get script approval first, then share the preview MP4 and wait for Chev to approve the cut.")
     if record == {"legacy":series(target)} and len(files)==2 and files[DATA]==EMPTY:
         return
     if not isinstance(record,dict) or not re.fullmatch(r"\d+\.\d+\.0",str(record.get("version",""))):
         raise ValueError(problem)
     preview = record.get("preview")
-    expected = receipt(files,record["version"],preview)
+    script = record.get("script")
+    if not isinstance(script,str) or not re.fullmatch("[0-9a-f]{64}",script):
+        raise ValueError(problem)
+    expected = receipt(files,record["version"],preview,script)
     if (series(record["version"]) != series(target) or not re.fullmatch("[0-9a-f]{64}",str(preview))
             or record != dict(expected, approved=token(expected))
             or MEDIA+"/Art.tga" not in files or not files[DATA].startswith(header(record["version"]))
@@ -298,6 +336,7 @@ def render(candidate, data, locale, destination):
 
 
 def preview(root, locale):
+    script = check_script(root)
     if not (root/"release_film/build.py").is_file():
         raise ValueError("Author this series' short in release_film/build.py first. See LibChev docs/RELEASE_FILMS.md.")
     reviews = root/".local/film-review"
@@ -309,12 +348,14 @@ def preview(root, locale):
         shutil.copyfile(root/PLAYER,candidate/PLAYER)
         subprocess.run([sys.executable,str(root/"release_film/build.py"),str(candidate)],check=True,cwd=root)
         data = compile_film(candidate)
+        if script != check_script(root, data["version"]):
+            raise ValueError("The approved script changed during the build.")
         files = runtime_files(candidate)
         if sum(map(len,files.values())) > LIMIT:
             raise ValueError("Film is over the 10 MiB installed limit")
         mp4 = candidate/"preview.mp4"
         render(candidate,data,locale,mp4)
-        record = receipt(files,data["version"],sha(mp4.read_bytes()))
+        record = receipt(files,data["version"],sha(mp4.read_bytes()),script)
         review = token(record)
         path = reviews/review
         if not path.exists():
@@ -329,8 +370,8 @@ def approve(root, review):
         raise ValueError("Specify the review ID printed alongside the preview")
     candidate = root/".local/film-review"/review
     files = runtime_files(candidate)
-    record = receipt(files,json.loads((candidate/"film.json").read_text())["version"],
-                     sha((candidate/"preview.mp4").read_bytes()))
+    version = json.loads((candidate/"film.json").read_text())["version"]
+    record = receipt(files,version,sha((candidate/"preview.mp4").read_bytes()),check_script(root,version))
     if token(record)!=review or (root/PLAYER).read_bytes()!=files[PLAYER]:
         raise ValueError("The movie, player or film assets changed. Render a new preview.")
     record["approved"] = review
@@ -356,12 +397,22 @@ def approve(root, review):
 if __name__=="__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action",required=True)
+    commands.add_parser("draft", help="show the full script and its review ID")
+    commands.add_parser("approve-script", help="record explicit script approval only").add_argument("review")
+    commands.add_parser("check-script", help="require the approved script before production").add_argument("version")
     commands.add_parser("preview").add_argument("--locale",default="enUS",choices=LOCALES)
     commands.add_parser("approve").add_argument("review")
     commands.add_parser("check").add_argument("version")
     args = parser.parse_args()
     try:
-        if args.action=="preview": preview(ROOT,args.locale)
+        if args.action=="draft":
+            text, record = draft(ROOT)
+            print(text)
+            print("Script review ID:",record["script"])
+            print("Wait for explicit script approval before recording voices or creating artwork.")
+        elif args.action=="approve-script": approve_script(ROOT,args.review)
+        elif args.action=="check-script": check_script(ROOT,args.version)
+        elif args.action=="preview": preview(ROOT,args.locale)
         elif args.action=="approve": approve(ROOT,args.review)
         else: check(ROOT,args.version)
     except (OSError,ValueError,subprocess.CalledProcessError) as ex:
