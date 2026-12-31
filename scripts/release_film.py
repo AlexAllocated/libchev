@@ -116,9 +116,39 @@ def lua(value):
     return json.dumps(value,ensure_ascii=False,allow_nan=False)
 
 
+def resume_audio(media, data):
+    """Normal play always uses the unbroken master. A resume needs only a short
+    lead-in to the next bar, then a longer clip to the next section, and so on.
+    This bounds the installed cost without a full-length copy per seek point.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    duration = data["duration"]
+    if not isinstance(duration, int) or len(data["cues"]) != 1 or data["cues"][0][0] != 0:
+        raise ValueError("Resumable films need whole seconds and one master starting at zero")
+    name = data["cues"][0][1]
+    master = media / (name+".ogg")
+    seconds = float(subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration",
+        "-of","csv=p=0",str(master)],text=True))
+    if abs(seconds-duration) > .05:
+        raise ValueError("Master length differs from the scene")
+    def cut(start):
+        end = duration
+        for unit in (4, 12, 36):
+            if start % unit:
+                end = min(end, (start//unit+1)*unit)
+                break
+        subprocess.run(["ffmpeg","-nostdin","-v","error","-y","-ss",str(start),"-i",str(master),
+                        "-t",str(end-start),"-ac","1","-ar","24000","-c:a","libvorbis","-q:a","0",
+                        str(media/("Join"+str(start)+".ogg"))],check=True)
+        return end
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        data["joins"] = list(pool.map(cut,range(1,duration)))
+
+
 def compile_film(candidate):
     from PIL import Image
     data = json.loads((candidate/"film.json").read_text())
+    resume = data.pop("resumable", False)
     if set(data) != {"version","duration","fps","atlas","cues","captions"}:
         raise ValueError("Invalid film description")
     version = data["version"]
@@ -148,6 +178,8 @@ def compile_film(candidate):
         last = t
     if len(data["cues"])>128 or {p.name for p in media.iterdir()} != {"Art.tga", *sounds}:
         raise ValueError("Unreferenced, missing or excessive media")
+    if resume:
+        resume_audio(media, data)
     body = (candidate/"scene.lua").read_text()
     code = ("local _, ns = ...\nlocal film = "+lua(data)+"\nfilm.scene = function(sprite, caption, t)\n"+
             body+"\nend\nns.LibChev.releaseFilm = film\n")

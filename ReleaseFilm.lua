@@ -139,9 +139,17 @@ local function build(parent, film, locale, ui)
 		local ok, id = PlaySoundFile(media .. name .. ".ogg","SFX")
 		if ok and id then handles[#handles+1] = id end
 	end
+	-- The master is uninterrupted on a normal play. WoW cannot seek an Ogg,
+	-- so after pause or mute use the compiler's bounded set of re-entry clips.
+	local position, nextJoin
 	local function update(_,delta)
-		local time = advance(delta)
-		progress:SetWidth(math.max(1,960*time/film.duration))
+		position = advance(delta)
+		if nextJoin and position >= nextJoin and position < film.duration and not muted then
+			local at = math.floor(position)
+			cue("Join"..at)
+			nextJoin = film.joins[at]
+		end
+		progress:SetWidth(math.max(1,960*position/film.duration))
 	end
 	local function play(active)
 		running = active
@@ -156,7 +164,7 @@ local function build(parent, film, locale, ui)
 	end
 	local function start()
 		quiet()
-		finished = false
+		finished, nextJoin = false, nil
 		pause:Enable()
 		advance = Lib.NewFilmClock(film, draw, cue, finish)
 		shell:SetScale(math.min(1, UIParent:GetWidth()*.94/960, UIParent:GetHeight()*.94/606)
@@ -165,12 +173,28 @@ local function build(parent, film, locale, ui)
 		play(true)
 		update(nil,0)
 	end
-	pause:SetScript("OnClick",function() if not finished then play(not running) end end)
+	pause:SetScript("OnClick",function()
+		if finished then return end
+		play(not running)
+		if running and film.joins then
+			-- Replay from the beginning of the interrupted second. A player
+			-- pausing during a voice line should never miss the end of it.
+			local at = math.floor(position)
+			nextJoin = at > 0 and at or nil
+			advance = Lib.NewFilmClock(film, draw, cue, finish)
+			update(nil,at)
+		end
+	end)
 	replay:SetScript("OnClick",start)
 	sound:SetShown(#film.cues > 0)
 	sound:SetScript("OnClick",function()
 		muted = not muted
-		if muted then quiet() end
+		if muted then
+			quiet()
+			nextJoin = nil
+		elseif film.joins and running then
+			nextJoin = math.max(1, math.ceil(position))
+		end
 		sound:SetText(muted and ui[6] or ui[5])
 	end)
 	close:SetScript("OnClick",function() shell:Hide() end)

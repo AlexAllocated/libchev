@@ -57,4 +57,17 @@ Test("film plays only on request and removes its driver on hide, pause and compl
 	shell:OnHide();assert(not shell.OnUpdate and not shell:IsShown())
 	lib.PlayReleaseFilm(parent,"1.1.2");Equal(#objects,count)
 	lib.CloseReleaseFilm();assert(not shell.OnUpdate and not shell:IsShown())
+	lib.releaseFilm.joins={2,4,4}
+	lib.releaseFilm.duration=4
+	buttons[3]:OnClick()
+	lib.PlayReleaseFilm(parent,"1.1.2")
+	Equal(sounds,2);shell:OnUpdate(1.55)
+	buttons[1]:OnClick();buttons[1]:OnClick()
+	Equal(sounds,3);shell:OnUpdate(.9);Equal(sounds,3)
+	shell:OnUpdate(.11);Equal(sounds,4)
+	buttons[3]:OnClick();shell:OnUpdate(.5)
+	buttons[3]:OnClick();shell:OnUpdate(.5);Equal(sounds,5)
+	buttons[2]:OnClick();Equal(sounds,6)
+	shell:OnUpdate(4);Equal(sounds,6)
+	assert(not shell.OnUpdate)
 end)
