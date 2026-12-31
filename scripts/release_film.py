@@ -43,6 +43,10 @@ def token(record):
 def media_names(read):
     """Only load the atlas and cues named by the one approved short."""
     record = json.loads(read(RECEIPT))
+    if "legacy" in record:
+        if len(record) != 1 or read(DATA) != EMPTY:
+            raise ValueError("Unreviewed release film data")
+        return []
     names = []
     for name in record.get("files", {}):
         if name in (PLAYER, DATA):
@@ -50,6 +54,8 @@ def media_names(read):
         if not re.fullmatch(MEDIA + r"/(?:Art\.tga|[A-Za-z0-9_-]+\.ogg)", name):
             raise ValueError("Invalid film media path")
         names.append(name)
+    files = {name: read(name) for name in (PLAYER, DATA, *names)}
+    verify(record, files, record.get("version", ""))
     return sorted(names)
 
 
@@ -76,6 +82,10 @@ def check(root, target, ref=None):
     else:
         files = runtime_files(root)
         record = json.loads((root / RECEIPT).read_text())
+    return verify(record, files, target)
+
+
+def verify(record, files, target):
     problem = ("Release film approval required for " + target +
                ". Run python3 scripts/release_film.py preview, share the MP4 and wait for Chev's approval.")
     if record == {"legacy":series(target)} and len(files)==2 and files[DATA]==EMPTY:
@@ -83,12 +93,13 @@ def check(root, target, ref=None):
     if not isinstance(record,dict) or not re.fullmatch(r"\d+\.\d+\.0",str(record.get("version",""))):
         raise ValueError(problem)
     preview = record.get("preview")
+    expected = receipt(files,record["version"],preview)
     if (series(record["version"]) != series(target) or not re.fullmatch("[0-9a-f]{64}",str(preview))
-            or record != receipt(files,record["version"],preview)
+            or record != dict(expected, approved=token(expected))
             or MEDIA+"/Art.tga" not in files or not files[DATA].startswith(header(record["version"]))
             or sum(map(len,files.values())) > LIMIT):
         raise ValueError(problem + " The installed series or film bytes differ from the review.")
-    return token(record)
+    return record["approved"]
 
 
 def header(version):
@@ -185,6 +196,7 @@ def render(candidate, data, locale, destination):
     fps = data["fps"]
     with Image.open(candidate/MEDIA/"Art.tga") as atlas:
         tiles = {k:atlas.crop((x,y,x+w,y+h)) for k,(x,y,w,h) in data["atlas"].items()}
+    opaque = {k:tile.getextrema()[3][0]==255 for k,tile in tiles.items()}
     trace = subprocess.run(["lua5.1","-",str(candidate/PLAYER),str(candidate/DATA)],input=TRACE,
                            capture_output=True,text=True)
     if trace.returncode:
@@ -237,7 +249,7 @@ def render(candidate, data, locale, destination):
                     size = max(1,round(float(w)*scale)),max(1,round(float(h)*scale))
                     image = tile(key,*size) if kind=="s" else label(key,*size,rest[0])
                     xy = round(float(x)*scale-image.width/2),round(float(y)*scale-image.height/2)
-                    if kind=="s" and a==1 and key=="background":
+                    if kind=="s" and a==1 and opaque.get(key,False):
                         canvas.paste(image,xy)
                     else:
                         mask = image if a==1 else image.getchannel("A").point(lambda p:p*a)
@@ -254,6 +266,8 @@ def render(candidate, data, locale, destination):
 
 
 def preview(root, locale):
+    if not (root/"release_film/build.py").is_file():
+        raise ValueError("Author this series' short in release_film/build.py first. See LibChev docs/RELEASE_FILMS.md.")
     reviews = root/".local/film-review"
     reviews.mkdir(exist_ok=True,parents=True)
     with tempfile.TemporaryDirectory(dir=reviews) as temp:
@@ -287,6 +301,8 @@ def approve(root, review):
                      sha((candidate/"preview.mp4").read_bytes()))
     if token(record)!=review or (root/PLAYER).read_bytes()!=files[PLAYER]:
         raise ValueError("The movie, player or film assets changed. Render a new preview.")
+    record["approved"] = review
+    verify(record, files, record["version"])
     # Only replace the previous managed set. Never prune arbitrary files.
     previous = json.loads((root/RECEIPT).read_text())
     old = runtime_files(root)

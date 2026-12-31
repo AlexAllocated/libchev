@@ -30,6 +30,7 @@ Libs\libchev\ReportWindow.lua
 Libs\libchev\DiagnosticWizard.lua
 Libs\libchev\AddonShowcase.lua
 Libs\libchev\Presets.lua
+Libs\libchev\ReleaseFilm.lua
 Libs\libchev\SelfTests.lua
 Core.lua
 ```
@@ -44,6 +45,8 @@ LibChev.AppendLog(log, "Addon initialized", "CORE")
 The core exports `VERSION = "1.9.0"` and `API_VERSION = 1`. Optional modules extend only that same private object. Never load the library via a separate addon or publish the object in a global registry. Different embedded versions may coexist in either addon load order.
 
 ## Optional addon showcase
+
+For optional shorts in patch notes, see [Release films](docs/RELEASE_FILMS.md). Vendor the matching offline review tool with `--film-tool`. Each addon loads its own approved data after `ReleaseFilm.lua`.
 
 Load `Presets.lua` for `NewPresetChooser(policy)`. Each consumer supplies ordered definitions, a default id, a localized custom label, scalar values and readers, plus its own pending, available, ready, open and commit callbacks. Bind host-styled cards once with optional previews and detail buttons. Begin each session with the current profile. Only Apply and deliberate first-run Dismiss commit settings. Retry Welcome from the host scheduler while it returns false.
 

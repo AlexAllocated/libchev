@@ -49,6 +49,24 @@ class Review(unittest.TestCase):
         with self.assertRaises(ValueError):
             film.check(self.root,"2.0.0")
 
+    def test_packaging_and_approval_receipt(self):
+        read = lambda name:(self.root/name).read_bytes()
+        self.assertEqual(film.media_names(read), [])
+        (self.root/film.DATA).write_text("unreviewed")
+        with self.assertRaises(ValueError):
+            film.media_names(read)
+        (self.root/film.DATA).write_bytes(film.EMPTY)
+        code, _ = self.draft("2.0.0", True)
+        film.approve(self.root, code)
+        self.assertEqual(len(film.media_names(read)), 2)
+        record = json.loads(read(film.RECEIPT))
+        record["preview"] = "1" * 64
+        (self.root/film.RECEIPT).write_text(json.dumps(record))
+        with self.assertRaises(ValueError):
+            film.check(self.root,"2.0.1")
+        with self.assertRaises(ValueError):
+            film.media_names(read)
+
     def test_rejects_changes_before_approval(self):
         for i,thing in enumerate(["preview.mp4",film.DATA,film.PLAYER,film.MEDIA+"/Art.tga"]):
             code,path=self.draft(f"1.{21+i}.0")

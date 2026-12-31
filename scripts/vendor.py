@@ -185,6 +185,10 @@ def vendor(addon, ref, check_only=False, migrate_legacy=False, film_tool=False):
         old_manifest = verify_source(legacy, legacy=True)
     if check_only:
         manifest = check(target)
+        if film_tool:
+            tool = safe_path(addon / "scripts/release_film.py")
+            if not tool.is_file() or tool.read_bytes() != git("show", manifest["revision"] + ":scripts/release_film.py"):
+                raise ValueError("Missing or modified release film tool")
         print(f"{addon.name}: libchev {manifest['version']} @ {manifest['revision'][:12]} verified")
         return
     installed_manifest = None
