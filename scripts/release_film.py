@@ -10,9 +10,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 PLAYER = "Libs/libchev/ReleaseFilm.lua"
+CHROME = "Libs/libchev/VideoChrome.blp"
+PLAYER_FILES = (PLAYER, "Libs/libchev/VideoPlayer.lua", CHROME)
 DATA = "ReleaseFilmData.lua"
 MEDIA = "Media/ReleaseFilm"
 RECEIPT = "release_film/approval.json"
@@ -67,6 +70,12 @@ def check_script(root, version=None):
     return record["script"]
 
 
+def film_size(files):
+    # The shared control atlas ships even when no release film is installed.
+    # Bind it to review like the Lua player, but count only film bytes here.
+    return sum(len(data) for name,data in files.items() if name != CHROME)
+
+
 def receipt(files, version, movie, script):
     return {"version":version, "preview":movie, "script":script, "files":{n:sha(data) for n,data in sorted(files.items())}}
 
@@ -84,12 +93,12 @@ def media_names(read):
         return []
     names = []
     for name in record.get("files", {}):
-        if name in (PLAYER, DATA):
+        if name in (*PLAYER_FILES, DATA):
             continue
         if not re.fullmatch(MEDIA + r"/(?:Art\.tga|[A-Za-z0-9_-]+\.ogg)", name):
             raise ValueError("Invalid film media path")
         names.append(name)
-    files = {name: read(name) for name in (PLAYER, DATA, *names)}
+    files = {name: read(name) for name in (*PLAYER_FILES, DATA, *names)}
     verify(record, files, record.get("version", ""))
     return sorted(names)
 
@@ -99,7 +108,7 @@ def runtime_files(root):
     if media.is_symlink():
         raise ValueError("Linked film directory")
     result = {}
-    for path in [root / PLAYER, root / DATA, *sorted(media.glob("*"))]:
+    for path in [*(root / name for name in PLAYER_FILES), root / DATA, *sorted(media.glob("*"))]:
         if path.is_symlink() or not path.is_file() or not path.resolve().is_relative_to(root.resolve()):
             raise ValueError("Missing or linked film input " + str(path))
         result[path.relative_to(root).as_posix()] = path.read_bytes()
@@ -112,7 +121,7 @@ def check(root, target, ref=None):
         def read(name):
             return subprocess.check_output(["git","show",ref+":"+name],cwd=root)
         names = subprocess.check_output(["git","ls-tree","-r","--name-only",ref,"--",MEDIA],cwd=root,text=True).splitlines()
-        files = {name:read(name) for name in [PLAYER, DATA, *names]}
+        files = {name:read(name) for name in [*PLAYER_FILES, DATA, *names]}
         record = json.loads(read(RECEIPT))
     else:
         files = runtime_files(root)
@@ -123,7 +132,7 @@ def check(root, target, ref=None):
 def verify(record, files, target):
     problem = ("Release film approval required for " + target +
                ". Get script approval first, then share the preview MP4 and wait for Chev to approve the cut.")
-    if record == {"legacy":series(target)} and len(files)==2 and files[DATA]==EMPTY:
+    if record == {"legacy":series(target)} and set(files)=={*PLAYER_FILES, DATA} and files[DATA]==EMPTY:
         return
     if not isinstance(record,dict) or not re.fullmatch(r"\d+\.\d+\.0",str(record.get("version",""))):
         raise ValueError(problem)
@@ -135,9 +144,96 @@ def verify(record, files, target):
     if (series(record["version"]) != series(target) or not re.fullmatch("[0-9a-f]{64}",str(preview))
             or record != dict(expected, approved=token(expected))
             or MEDIA+"/Art.tga" not in files or not files[DATA].startswith(header(record["version"]))
-            or sum(map(len,files.values())) > LIMIT):
+            or film_size(files) > LIMIT):
         raise ValueError(problem + " The installed series or film bytes differ from the review.")
     return record["approved"]
+
+
+def discord_movie(root, tag, *, source=None):
+    """Check or stage only the exact approved first stable cut, never a draft or patch."""
+    if not re.fullmatch(r"v?\d+\.\d+\.0", tag):
+        return None
+    review = check(root, tag)
+    if not review:
+        return None
+    digest = json.loads((root / RECEIPT).read_text())["preview"]
+    relative = Path(".local/film-review") / review / "preview.mp4"
+    dest = root.resolve() / relative
+    if dest.resolve() != dest:
+        raise ValueError("Linked Discord video destination")
+    path = dest if dest.exists() or source is None else source.resolve() / relative
+    if path.resolve() != path or not path.is_file():
+        raise ValueError(f"Restore the approved Discord MP4 at {relative} before deploying.")
+    if path.stat().st_size > LIMIT:
+        raise ValueError("Discord MP4 exceeds the 10 MiB release limit")
+    data = path.read_bytes()
+    if data[4:8] != b"ftyp" or sha(data) != digest:
+        raise ValueError("Discord MP4 differs from the approved preview")
+    if path != dest:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as tmp:
+            tmp.write(data)
+        Path(tmp.name).replace(dest)
+    return data
+
+
+def movie_form(body, files):
+    """Encode an approved MP4 alongside the existing Discord JSON payload."""
+    if len(files) != 1 or not re.fullmatch(r"[A-Za-z0-9_-]+\.mp4", files[0][0]):
+        raise ValueError("Expected one Discord video")
+    name, data = files[0]
+    boundary = "film-" + uuid.uuid4().hex
+    part = b"--" + boundary.encode()
+    return "multipart/form-data; boundary=" + boundary, b"".join([
+        part, b'\r\nContent-Disposition: form-data; name="payload_json"\r\n',
+        b"Content-Type: application/json\r\n\r\n", body, b"\r\n", part,
+        b'\r\nContent-Disposition: form-data; name="files[0]"; filename="', name.encode(),
+        b'"\r\nContent-Type: video/mp4\r\n\r\n', data, b"\r\n", part, b"--\r\n"])
+
+
+def post_discord_movies(root, tag, product, api, bot, targets, histories, notes_present):
+    """All channels must confirm the same film before the first written announcement."""
+    data = discord_movie(root, tag)
+    if data is None:
+        return {}
+    digest = sha(data)
+    title = f"🎬 **{product} {tag}**"
+    filename = f"{product}-{tag.replace('.', '-')}-{digest[:16]}.mp4"
+
+    def ours(message):
+        author = message.get("author") or {}
+        return (author.get("id") == bot and author.get("bot") is True
+                and not message.get("webhook_id") and message.get("content") == title)
+
+    def confirmed(channel, message):
+        files = message.get("attachments") or []
+        if (not ours(message) or message.get("channel_id") != channel
+                or not re.fullmatch(r"[0-9]{17,20}", str(message.get("id")))
+                or len(files) != 1 or files[0].get("filename") != filename
+                or files[0].get("size") != len(data)):
+            raise ValueError(f"Unconfirmed or conflicting Discord film in channel {channel}")
+        return message["id"]
+
+    found = {}
+    for locale, channel in targets.items():
+        previous = [m for m in histories[locale] if ours(m)]
+        if len(previous) > 1 or (not previous and locale in notes_present):
+            raise ValueError(f"Discord film order conflict for {locale}. Inspect history before retrying.")
+        if previous:
+            found[locale] = confirmed(channel, previous[0])
+    for locale, channel in targets.items():
+        endpoint = "/channels/" + channel + "/messages"
+        if locale not in found:
+            payload = {"content": title, "allowed_mentions": {"parse": []}, "flags": 4096,
+                       "attachments": [{"id": 0, "filename": filename}],
+                       "nonce": sha(f"{product}|{tag}|{channel}|film".encode())[:24],
+                       "enforce_nonce": True}
+            result = api.request(endpoint, "POST", payload, files=[(filename, data)])
+            found[locale] = confirmed(channel, result)
+            if confirmed(channel, api.request(endpoint + "/" + found[locale])) != found[locale]:
+                raise ValueError("Discord film readback mismatch")
+        print(f"{locale}: verified Discord film {found[locale]} ({digest[:16]})", flush=True)
+    return found
 
 
 def header(version):
@@ -149,7 +245,7 @@ def lua(value):
         return "{\n" + ",\n".join("["+lua(k)+"]="+lua(v) for k,v in sorted(value.items())) + "\n}"
     if isinstance(value,list):
         return "{" + ",".join(map(lua,value)) + "}"
-    if type(value) not in (int,float,str) or (isinstance(value,str) and re.search(r"[\x00-\x1f|]",value)):
+    if type(value) not in (bool,int,float,str) or (isinstance(value,str) and re.search(r"[\x00-\x1f|]",value)):
         raise ValueError("Expected simple film data")
     return json.dumps(value,ensure_ascii=False,allow_nan=False)
 
@@ -187,6 +283,9 @@ def compile_film(candidate):
     from PIL import Image
     data = json.loads((candidate/"film.json").read_text())
     resume = data.pop("resumable", False)
+    optional_subtitles = data.pop("hasSubtitles", False)
+    if not isinstance(optional_subtitles, bool):
+        raise ValueError("hasSubtitles must be a boolean")
     if set(data) != {"version","duration","fps","atlas","cues","captions"}:
         raise ValueError("Invalid film description")
     version = data["version"]
@@ -216,10 +315,12 @@ def compile_film(candidate):
         last = t
     if len(data["cues"])>128 or {p.name for p in media.iterdir()} != {"Art.tga", *sounds}:
         raise ValueError("Unreferenced, missing or excessive media")
+    if optional_subtitles:
+        data["hasSubtitles"] = True
     if resume:
         resume_audio(media, data)
     body = (candidate/"scene.lua").read_text()
-    code = ("local _, ns = ...\nlocal film = "+lua(data)+"\nfilm.scene = function(sprite, caption, t)\n"+
+    code = ("local _, ns = ...\nlocal film = "+lua(data)+"\nfilm.scene = function(sprite, caption, t, subtitlesEnabled)\n"+
             body+"\nend\nns.LibChev.releaseFilm = film\n")
     (candidate/DATA).write_bytes(header(version)+code.encode())
     return data
@@ -345,13 +446,14 @@ def preview(root, locale):
         candidate = Path(temp)
         (candidate/MEDIA).mkdir(parents=True)
         (candidate/PLAYER).parent.mkdir(parents=True)
-        shutil.copyfile(root/PLAYER,candidate/PLAYER)
+        for rel in PLAYER_FILES:
+            shutil.copyfile(root/rel,candidate/rel)
         subprocess.run([sys.executable,str(root/"release_film/build.py"),str(candidate)],check=True,cwd=root)
         data = compile_film(candidate)
         if script != check_script(root, data["version"]):
             raise ValueError("The approved script changed during the build.")
         files = runtime_files(candidate)
-        if sum(map(len,files.values())) > LIMIT:
+        if film_size(files) > LIMIT:
             raise ValueError("Film is over the 10 MiB installed limit")
         mp4 = candidate/"preview.mp4"
         render(candidate,data,locale,mp4)
@@ -372,7 +474,7 @@ def approve(root, review):
     files = runtime_files(candidate)
     version = json.loads((candidate/"film.json").read_text())["version"]
     record = receipt(files,version,sha((candidate/"preview.mp4").read_bytes()),check_script(root,version))
-    if token(record)!=review or (root/PLAYER).read_bytes()!=files[PLAYER]:
+    if token(record)!=review or any((root/n).read_bytes()!=files[n] for n in PLAYER_FILES):
         raise ValueError("The movie, player or film assets changed. Render a new preview.")
     record["approved"] = review
     verify(record, files, record["version"])
@@ -380,12 +482,12 @@ def approve(root, review):
     previous = json.loads((root/RECEIPT).read_text())
     old = runtime_files(root)
     for name, data in old.items():
-        if name==PLAYER or (name==DATA and data==EMPTY): continue
+        if name in PLAYER_FILES or (name==DATA and data==EMPTY): continue
         if previous.get("files",{}).get(name)!=sha(data):
             raise ValueError("Unmanaged or edited film file: "+name)
     (root/MEDIA).mkdir(parents=True,exist_ok=True)
     for name,data in files.items():
-        if name!=PLAYER:
+        if name not in PLAYER_FILES:
             (root/name).write_bytes(data)
     for name in old.keys()-files.keys():
         (root/name).unlink()
@@ -403,6 +505,7 @@ if __name__=="__main__":
     commands.add_parser("preview").add_argument("--locale",default="enUS",choices=LOCALES)
     commands.add_parser("approve").add_argument("review")
     commands.add_parser("check").add_argument("version")
+    commands.add_parser("check-deploy").add_argument("version")
     args = parser.parse_args()
     try:
         if args.action=="draft":
@@ -414,6 +517,9 @@ if __name__=="__main__":
         elif args.action=="check-script": check_script(ROOT,args.version)
         elif args.action=="preview": preview(ROOT,args.locale)
         elif args.action=="approve": approve(ROOT,args.review)
-        else: check(ROOT,args.version)
+        else:
+            check(ROOT,args.version)
+            if args.action=="check-deploy":
+                discord_movie(ROOT,args.version)
     except (OSError,ValueError,subprocess.CalledProcessError) as ex:
         parser.error(str(ex))

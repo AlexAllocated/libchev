@@ -34,7 +34,7 @@ Test("film plays only on request and removes its driver on hide, pause and compl
 		function f:GetStringWidth() return 60 end
 		function f:CreateTexture() return create("texture") end
 		function f:CreateFontString() return create("font") end
-		setmetatable(f,{__index=function(_,k) if k:find("^Set") or k=="EnableMouse" or k=="Enable" or k=="Disable" then return noop end end})
+		setmetatable(f,{__index=function(_,k) if k:find("^Set") or k=="RegisterForDrag" or k=="EnableMouse" or k=="Enable" or k=="Disable" then return noop end end})
 		objects[#objects+1]=f
 		if kind=="Button" then buttons[#buttons+1]=f end
 		return f
@@ -47,29 +47,45 @@ Test("film plays only on request and removes its driver on hide, pause and compl
 		end}
 	assert(not lib.PlayReleaseFilm(parent,"1.0.3"))
 	Equal(#objects,1)
-	assert(lib.PlayReleaseFilm(parent,"1.1.0"))
-	local shell=objects[2]
-	assert(shell.OnUpdate); Equal(sounds,1)
-	buttons[1]:OnClick();assert(not shell.OnUpdate)
-	buttons[1]:OnClick();shell:OnUpdate(2);assert(not shell.OnUpdate)
-	buttons[3]:OnClick();buttons[2]:OnClick();assert(shell.OnUpdate); Equal(sounds,1)
+	local ok, player=lib.PlayReleaseFilm(parent,"1.1.0")
+	assert(ok and player)
+	local shell,controls,stage=player.frame,player.shell,player.stage
+	assert(stage.OnUpdate); Equal(sounds,1)
+	controls.play:OnClick();assert(not stage.OnUpdate)
+	controls.play:OnClick();stage:OnUpdate(2);assert(not stage.OnUpdate)
+	controls.mute:OnClick();controls.replay:OnClick();assert(stage.OnUpdate); Equal(sounds,1)
 	local count=#objects
-	shell:OnHide();assert(not shell.OnUpdate and not shell:IsShown())
+	shell:OnHide();assert(not stage.OnUpdate and not shell:IsShown())
 	lib.PlayReleaseFilm(parent,"1.1.2");Equal(#objects,count)
-	lib.CloseReleaseFilm();assert(not shell.OnUpdate and not shell:IsShown())
-	lib.releaseFilm.joins={2,4,4}
-	lib.releaseFilm.duration=4
-	buttons[3]:OnClick()
-	lib.PlayReleaseFilm(parent,"1.1.2")
-	Equal(sounds,2);shell:OnUpdate(1.55)
-	buttons[1]:OnClick();buttons[1]:OnClick()
-	Equal(sounds,3);shell:OnUpdate(.9);Equal(sounds,3)
-	shell:OnUpdate(.11);Equal(sounds,4)
-	buttons[3]:OnClick();shell:OnUpdate(.5)
-	buttons[3]:OnClick();shell:OnUpdate(.5);Equal(sounds,5)
-	buttons[2]:OnClick();Equal(sounds,6)
-	shell:OnUpdate(4);Equal(sounds,6)
-	assert(not shell.OnUpdate)
+	lib.CloseReleaseFilm();assert(not stage.OnUpdate and not shell:IsShown())
+	local original=lib.releaseFilm
+	lib.releaseFilm={version=original.version,cues=original.cues,captions=original.captions,
+		fps=30,duration=4,joins={2,4,4},width=256,height=256,hasSubtitles=true,
+		atlas=original.atlas,scene=original.scene}
+	ok,player=lib.PlayReleaseFilm(parent,"1.1.2")
+	controls,stage=player.shell,player.stage
+	Equal(sounds,2);stage:OnUpdate(1.55)
+	controls.play:OnClick();controls.play:OnClick()
+	Equal(sounds,3);stage:OnUpdate(.9);Equal(sounds,3)
+	stage:OnUpdate(.11);Equal(sounds,4)
+	controls.mute:OnClick();stage:OnUpdate(.5)
+	controls.mute:OnClick();stage:OnUpdate(.5);Equal(sounds,5)
+	controls.replay:OnClick();Equal(sounds,6)
+	stage:OnUpdate(4);Equal(sounds,6)
+	assert(not stage.OnUpdate)
+	controls.slider:OnMouseDown("LeftButton")
+	controls.slider:OnValueChanged(2.75,true)
+	controls.slider:OnMouseUp("LeftButton")
+	assert(not stage.OnUpdate and not stage.ended)
+	Equal(stage.position,2.75)
+	controls.play:OnClick(); Equal(stage.position,2)
+	controls.slider:OnMouseDown("LeftButton")
+	assert(not stage.OnUpdate and stage.scrubbing)
+	controls.slider:OnValueChanged(1.5,true)
+	controls.slider:OnMouseUp("LeftButton")
+	assert(stage.OnUpdate and not stage.scrubbing)
+	controls.subtitles:OnClick(); assert(not stage.subtitlesEnabled)
+	controls.close:OnClick(); assert(not stage.OnUpdate and not player.frame:IsShown())
 end)
 
 Test("patch notes show a silent clickable poster above the article",function()
