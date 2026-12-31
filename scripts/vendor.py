@@ -16,6 +16,7 @@ VERSION_FILES = {"1.0.0": FILES_V1_0, "1.1.0": FILES, "1.1.1": FILES, "1.1.2": F
                  "1.8.0": FILES + ("DiagnosticWizard.lua", "Runtime.lua", "AddonShowcase.lua")}
 VERSION_FILES["1.9.0"] = VERSION_FILES["1.8.0"] + ("Presets.lua",)
 VERSION_FILES["1.9.1"] = VERSION_FILES["1.9.0"]
+VERSION_FILES["1.10.0"] = VERSION_FILES["1.9.1"] + ("ReleaseFilm.lua",)
 REPOSITORY = "https://github.com/AlexAllocated/libchev"
 LEGACY_FILES = ("LibTogether.lua", "ReportWindow.lua", "SelfTests.lua", "LICENSE")
 LEGACY_REPOSITORY = "https://github.com/AlexAllocated/LibTogether"
@@ -110,7 +111,7 @@ def resolve_revision(ref):
 
 
 def source_payloads(revision, *, legacy=False):
-    names = LEGACY_FILES if legacy else VERSION_FILES["1.9.1"]
+    names = LEGACY_FILES if legacy else VERSION_FILES["1.10.0"]
     entries = git("ls-tree", "-z", revision, "--", *names).split(b"\0")
     tracked = {}
     for entry in entries:
@@ -169,7 +170,7 @@ def atomic_write(path, data):
             temporary.unlink()
 
 
-def vendor(addon, ref, check_only=False, migrate_legacy=False):
+def vendor(addon, ref, check_only=False, migrate_legacy=False, film_tool=False):
     addon = safe_path(addon)
     if not addon.is_dir():
         raise ValueError(f"Not an addon directory: {addon}")
@@ -194,6 +195,12 @@ def vendor(addon, ref, check_only=False, migrate_legacy=False):
     payloads = source_payloads(revision)
     if installed_manifest is not None and not set(installed_manifest["files"]).issubset(payloads):
         raise ValueError("Refusing a downgrade that would remove installed vendor files")
+    tool = safe_path(addon / "scripts/release_film.py")
+    if film_tool or tool.exists():
+        if tool.exists() and (not installed_manifest or tool.read_bytes() != git("show", installed_manifest["revision"] + ":scripts/release_film.py")):
+            raise ValueError("Modified release film tool. Make changes in LibChev first.")
+        tool.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(tool, git("show", revision + ":scripts/release_film.py"))
     version = payload_version(payloads["libchev.lua"])
     manifest = {"schema": 1, "repository": REPOSITORY, "revision": revision, "version": version,
                 "files": {name: digest(data) for name, data in payloads.items()}}
@@ -215,13 +222,14 @@ def vendor(addon, ref, check_only=False, migrate_legacy=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("addons", nargs="+", type=Path)
+    parser.add_argument("--film-tool", action="store_true", help="Install the matching offline preview and approval tool")
     parser.add_argument("--ref", default="HEAD", help="Commit or immutable release tag")
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--migrate-legacy", action="store_true", help="Verify historical LibTogether files, migrate, then remove the old copy")
     args = parser.parse_args()
     try:
         for addon in args.addons:
-            vendor(addon, args.ref, args.check, args.migrate_legacy)
+            vendor(addon, args.ref, args.check, args.migrate_legacy, args.film_tool)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
 

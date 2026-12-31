@@ -1,0 +1,19 @@
+# Release shorts
+
+Each addon owns its own show. A comedy sketch, silent tutorial, puppet show or narrated scene can use the same player. Films are opt-in from current notes or the host's welcome shortcut. Playing never marks notes as read.
+
+## Author and review
+
+1. Author only the newest short in release_film/build.py. It receives a temporary output directory. See the ChocolateBars 1.21 sketch for a complete working example. Use Lua 5.1, Pillow, fontconfig and ffmpeg/ffprobe locally. The sketch uses rsvg-convert for its original vector art.
+2. Run `python3 scripts/release_film.py preview` in the addon. Optionally pass `--locale deDE`. The offline renderer uses the generated Lua scene, its frame clock, sprites, captions and sound cues. It produces a shareable H.264 MP4 in .local/film-review. WoW uses the player's locale font and UI scale, so typography can vary.
+3. Give Chev that exact MP4, release number and review ID. Wait for explicit approval. If edits are requested, render again and obtain a new approval. Never run approval merely because a deployment was requested.
+4. After approval run `python3 scripts/release_film.py approve REVIEW_ID`. The ID binds the preview, player, generated Lua and every media byte. Only the previous managed files may be replaced. Commit ReleaseFilmData.lua, release_film/approval.json and Media/ReleaseFilm along with the sources. No MP4 ships. Approval of a film is separate from permission to publish.
+5. Validate via `python3 scripts/release_film.py check 1.21.0` and normal release preflight. The receipt travels in Git to the deployment checkout. A new major/minor requires a matching approved film. Patches keep the current film. Earlier pages remain text and existing illustrations. The legacy marker is only for patches to the series already live when first adopting films.
+
+## Host contract
+
+Vendor with `python3 scripts/vendor.py --film-tool /path/to/addon`. Load ReleaseFilm.lua and ReleaseFilmData.lua after libchev.lua. Keep the offline tool under scripts, outside the runtime. Use LibChev.ReleaseFilmLabel(version, locale) only on the latest page. On explicit play call LibChev.PlayReleaseFilm(parent, version, locale). Call LibChev.CloseReleaseFilm() on navigation. The player suspends on pause and stops on hide or completion. It owns no saved variables or global input hooks.
+
+The build writes film.json with version (X.Y.0), duration in seconds, fps (24, 30 or 60), atlas (sprite name to [left, top, width, height]), captions (locale to key/value pairs for all eleven locales) and sorted cues ([time, sound stem]). Write a power-of-two RGBA Art.tga and optional short Ogg effects into Media/ReleaseFilm. Keep total runtime bytes below 10 MiB. Use original or authorized assets.
+
+The body of scene.lua runs in a function of (sprite, caption, t). Work in 960 by 540 coordinates from top left. Call sprite(name, centerX, centerY, width, height, opacity) in back-to-front order. Call caption(key, centerX, centerY, fontSize, maxWidth, hexRGB, opacity) for text above the sprites. Use deterministic math and no game APIs. Do not allocate per-frame collections or change settings from a scene. The player pools regions and advances the timeline only during playback.

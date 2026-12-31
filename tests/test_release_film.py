@@ -1,0 +1,62 @@
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import sys
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"scripts"))
+import release_film as film
+
+
+class Review(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        for name,data in [(film.DATA,film.EMPTY),(film.PLAYER,b"player"),(film.RECEIPT,b'{"legacy":"1.20"}')]:
+            path = self.root/name
+            path.parent.mkdir(exist_ok=True,parents=True)
+            path.write_bytes(data)
+
+    def draft(self, version, sound=False):
+        files = {film.DATA:film.header(version)+b"scene",film.PLAYER:b"player",film.MEDIA+"/Art.tga":b"test"}
+        if sound:
+            files[film.MEDIA+"/pop.ogg"] = b"pop"
+        code = film.token(film.receipt(files,version,film.sha(b"movie")))
+        path = self.root/".local/film-review"/code
+        for name,data in files.items():
+            (path/name).parent.mkdir(parents=True,exist_ok=True)
+            (path/name).write_bytes(data)
+        (path/"preview.mp4").write_bytes(b"movie")
+        (path/"film.json").write_text(json.dumps({"version":version}))
+        return code,path
+
+    def test_lifecycle(self):
+        film.check(self.root,"1.20.3")
+        code,_ = self.draft("1.21.0",True)
+        with self.assertRaises(ValueError):
+            film.check(self.root,"1.21.0")
+        film.approve(self.root,code)
+        for target in ("1.21.0","v1.21.0-beta.2","1.21.3"):
+            self.assertEqual(film.check(self.root,target),code)
+        with self.assertRaises(ValueError):
+            film.check(self.root,"2.0.0")
+        replacement,_ = self.draft("2.0.0")
+        film.approve(self.root,replacement)
+        self.assertFalse((self.root/film.MEDIA/"pop.ogg").exists())
+        self.assertEqual(film.media_names(lambda name:(self.root/name).read_bytes()), [film.MEDIA+"/Art.tga"])
+        (self.root/film.DATA).write_text("revised")
+        with self.assertRaises(ValueError):
+            film.check(self.root,"2.0.0")
+
+    def test_rejects_changes_before_approval(self):
+        for i,thing in enumerate(["preview.mp4",film.DATA,film.PLAYER,film.MEDIA+"/Art.tga"]):
+            code,path=self.draft(f"1.{21+i}.0")
+            (path/thing).write_bytes(b"edited")
+            with self.assertRaises(ValueError):
+                film.approve(self.root,code)
+            film.check(self.root,"1.20.0")
+
+
+if __name__=="__main__":
+    unittest.main()
