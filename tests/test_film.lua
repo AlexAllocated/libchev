@@ -71,3 +71,40 @@ Test("film plays only on request and removes its driver on hide, pause and compl
 	shell:OnUpdate(4);Equal(sounds,6)
 	assert(not shell.OnUpdate)
 end)
+
+Test("patch notes show a silent clickable poster above the article",function()
+	local objects, played = {}, 0
+	local function frame(kind)
+		local f={kind=kind}
+		objects[#objects+1]=f
+		function f:SetScript(key,fn) self[key]=fn end
+		function f:SetTexture(path) self.path=path end
+		function f:SetTexCoord(...) self.coords={...} end
+		function f:SetSize(w,h) self.width,self.height=w,h end
+		function f:SetText(text) self.text=text end
+		function f:CreateTexture() return frame("Texture") end
+		function f:CreateFontString() return frame("FontString") end
+		setmetatable(f,{__index=function(_,key) if key:match("^Set") then return function() end end end})
+		return f
+	end
+	local lib=Load({CreateFrame=frame,PlaySoundFile=function() error("unexpected sound") end})
+	local owner={}
+	lib.UsePatchNotes(owner,{discordURL="https://discord.gg/test"})
+	assert(not owner:CreateReleaseFilmPoster())
+	lib.releaseFilm={width=1024,height=1024,duration=65,atlas={art={0,256,512,288}},
+		scene=function(draw,text,t)
+			Equal(t,0)
+			draw("art",480,270,961,541)
+			text("title")
+		end}
+	local b=owner:CreateReleaseFilmPoster({},480,"media\\","play.tga",function() played=played+1 end)
+	Equal(b.height,270)
+	Equal(objects[2].path,"media\\ReleaseFilm\\Art.tga")
+	Equal(objects[2].coords[3],.25)
+	Equal(objects[4].path,"play.tga")
+	Equal(objects[6].text,"1:05")
+	assert(not b.OnUpdate)
+	Equal(played,0)
+	b:OnClick()
+	Equal(played,1)
+end)

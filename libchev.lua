@@ -785,6 +785,62 @@ function PatchNotes:CreatePatchNotesDiscordButton(createButton, afterOpen)
 	end)
 end
 
+-- The poster lives in the host's scroll content. Read only the opening
+-- composition. Never start a clock, play sound or draw the subtitle track.
+function PatchNotes:CreateReleaseFilmPoster(parent, width, media, playIcon, launch)
+	local film = LibChev.releaseFilm
+	if not film then return end
+	local atlas = film.atlas or {}
+	local rect = atlas.poster
+	if not rect and film.scene then
+		film.scene(function(key, x, y, w, h)
+			if not rect and w and h and w >= 960 and h >= 540 then rect = atlas[key] end
+		end, function() end, 0)
+	end
+	local button = CreateFrame("Button", nil, parent)
+	local height = math.floor(width * 9 / 16 + .5)
+	button:SetSize(width, height)
+	local picture = button:CreateTexture(nil, "BACKGROUND")
+	picture:SetAllPoints()
+	if rect then
+		local x, y, w, h = unpackValues(rect)
+		picture:SetTexture(media .. "ReleaseFilm\\Art.tga")
+		picture:SetTexCoord(x / film.width, (x+w) / film.width, y / film.height, (y+h) / film.height)
+	else
+		picture:SetColorTexture(.08, .06, .1, 1)
+	end
+	local shade = button:CreateTexture(nil, "BORDER")
+	shade:SetAllPoints()
+	shade:SetColorTexture(.04, .02, .02, 1)
+	local icon = button:CreateTexture(nil, "ARTWORK")
+	icon:SetPoint("CENTER")
+	icon:SetTexture(playIcon)
+	local size = math.min(80, height * .26)
+	local function state(scale, darkness)
+		icon:SetSize(size * scale, size * scale)
+		shade:SetAlpha(darkness)
+	end
+	local function normal() state(1, .12) end
+	local function hover() state(1.08, .03) end
+	button:SetScript("OnEnter", hover)
+	button:SetScript("OnLeave", normal)
+	button:SetScript("OnMouseDown", function() state(.94, .2) end)
+	button:SetScript("OnMouseUp", function(self) if self:IsMouseOver() then hover() else normal() end end)
+	button:SetScript("OnHide", normal)
+	button:SetScript("OnClick", launch)
+	normal()
+	if film.duration then
+		local badge = button:CreateTexture(nil, "ARTWORK")
+		badge:SetSize(52, 23)
+		badge:SetPoint("BOTTOMRIGHT", -7, 7)
+		badge:SetColorTexture(.03, .02, .04, .86)
+		local time = button:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		time:SetPoint("CENTER", badge, "CENTER")
+		time:SetText(string.format("%d:%02d", math.floor(film.duration / 60), math.floor(film.duration % 60)))
+	end
+	return button
+end
+
 function PatchNotes:GetReleaseNotesSeries(version)
 	local text = LibChev.Text(version, ""):match("^%s*(.-)%s*$")
 	local major, minor, patch, suffix = text:match("^(%d+)%.(%d+)%.(%d+)(.*)$")
