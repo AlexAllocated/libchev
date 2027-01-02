@@ -89,7 +89,7 @@ Test("all portfolio articles have the same facts, project identity and media acr
 			assert(#row.rows==5 and row.lead and row.tag)
 			assert((row.poster and row.duration and row.ratio) or row.id=="NoPoizen")
 			for n,section in ipairs(row.rows) do
-				assert(section.title and section.text and section.icon)
+				assert(section.title and section.text)
 				if locale~="enUS" then assert(section.text~=base[i].rows[n].text) end
 			end
 		end

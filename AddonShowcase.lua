@@ -273,22 +273,25 @@ function Lib.CreateAddonPortfolio(parent, opts)
 	self.lead = label(body,18,ink)
 	self.divider = line(body,0,0,589,1,rule)
 	line(root,256,466,608,1,rule)
-	local link = place(create("EditBox",root),root,256,480,357,34)
+	local link = place(create("EditBox",root),root,256,480,382,34)
 	self.link = link
 	link:SetAutoFocus(false)
 	link:SetFontObject("GameFontHighlight")
+	if link.GetFont and link.SetFont then
+		local file = link:GetFont()
+		if file then link:SetFont(file,12,"") end
+	end
 	link:SetTextColor(unpack(ink))
 	link:SetJustifyH("CENTER")
 	link:SetTextInsets(5,5,1,1)
 	fill(link,rail)
-	self.copy = button(create,root,624,477,240,40,function() self:SelectLink() end)
+	self.copy = button(create,root,648,477,216,40,function() self:SelectLink() end)
 	self.copy.bg = fill(self.copy,rule)
-	self.copy.caption = place(label(self.copy,14,rail,opts.copy,"CENTER"),self.copy,4,0,232,40)
-	self.hint = place(label(root,13,soft,opts.hint,"CENTER"),root,621,473,248,52)
+	self.copy.caption = place(label(self.copy,14,rail,opts.copy,"CENTER"),self.copy,4,0,208,40)
+	self.hint = place(label(root,12,soft,opts.hint,"CENTER"),root,643,471,226,54)
+	self.hint:Hide()
 	function self:ClearFocus()
 		if Lib.CanMutateOwnedRegion(link) then link:ClearFocus() end
-		self.hint:Hide()
-		self.copy:Show()
 	end
 	function self:SelectLink()
 		if not allowed() or not Lib.CanMutateOwnedRegion(link) then return false end
@@ -340,13 +343,15 @@ function Lib.CreateAddonPortfolio(parent, opts)
 		for i,section in ipairs(item.rows) do
 			local row = self.rows[i]
 			if not row then
-				row = {icon=image(body),title=label(body,17,ink),text=label(body,15,soft)}
+				local tag = create("Frame",body)
+				fill(tag,rail)
+				local number = place(label(tag,14,item.color,("%02d"):format(i),"CENTER"),tag,0,0,32,32)
+				row = {tag=tag,number=number,title=label(body,17,ink),text=label(body,15,soft)}
 				self.rows[i] = row
 			end
-			row.icon:Show()
-			row.icon:SetTexture(section.icon)
-			row.icon:SetTexCoord(.07,.93,.07,.93)
-			place(row.icon,body,1,y+2,32,32)
+			row.tag:Show()
+			row.number:SetTextColor(unpack(item.color))
+			place(row.tag,body,1,y+2,32,32)
 			row.title:Show()
 			row.title:SetTextColor(unpack(item.color))
 			row.text:Show()
@@ -355,7 +360,7 @@ function Lib.CreateAddonPortfolio(parent, opts)
 		end
 		for i=#item.rows+1,#self.rows do
 			local r=self.rows[i]
-			r.icon:Hide(); r.title:Hide(); r.text:Hide()
+			r.tag:Hide(); r.title:Hide(); r.text:Hide()
 		end
 		body:SetHeight(math.max(376,y))
 		self.limit = math.max(0,y-376)
@@ -422,6 +427,7 @@ function Lib.NewPortfolioWindow(parent, opts)
 	opts.x,opts.y=2,56
 	frame.card=Lib.CreateAddonPortfolio(frame,opts)
 	function frame:Open(index)
+		if index and not self.card.entries[index] then return false end
 		self:SetScale(math.min(1,parent:GetWidth()*.95/894,parent:GetHeight()*.95/586))
 		self:Show()
 		self:Raise()

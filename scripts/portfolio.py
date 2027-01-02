@@ -69,6 +69,8 @@ local directory = media.."Regional\\"
 
 
 def install(host, assets, cbcode, bar):
+    checker = Path(__file__).with_name("portfolio_media.py")
+    (host/"scripts"/checker.name).write_bytes(checker.read_bytes())
     data = dict(assets)
     if host != QT:
         (host/'ChocolateBarsFilmData.lua').write_bytes(cbcode)

@@ -3,17 +3,15 @@
 local _, ns = ...
 local Lib = ns.LibChev
 local catalog = {
-	{ id="QuestTogether", tag="quests", color={1,.79,.34}, poster="QuestPoster", duration="1:31", ratio=16/9,
-		icons={133473,134939,134269,134400,132333} },
-	{ id="chocolatebars", tag="actions", color={1,.64,.55}, poster="BarPoster", duration="0:51", ratio=4/3,
-		icons={135915,132115,136116,134939,133971} },
-	{ id="NoPoizen", tag="alerts", color={.64,.89,.48}, icons={132273,132290,132222,134400,136243} },
+	{ id="QuestTogether", tag="quests", color={1,.79,.34}, poster="QuestPoster", duration="1:31", ratio=16/9 },
+	{ id="chocolatebars", tag="actions", color={1,.64,.55}, poster="BarPoster", duration="0:51", ratio=4/3 },
+	{ id="NoPoizen", tag="alerts", color={.64,.89,.48} },
 }
 local locales = {}
 -- A tagline and a lead, then pairs of section headings and body copy.
 locales.enUS = function()
 return {
-	here="Opened here", browse="Explore Chev’s addons, watch demos and get CurseForge links.",
+	here="Current addon", browse="Explore Chev’s addons, watch demos and get CurseForge links.",
 	quests={"Party questing","Find out who still needs the quest before your party pulls the boss.",
 	"Compare quest logs","Open the Party Quest Log with /questtogether pql. Compare quests side by side, filter for quests you’re missing and share eligible ones with your group.",
 	"See who’s ready","Hover over a tracked quest to see each player’s objectives. Pick a focus to keep that quest on screen while you play. The tracker also works with FlareUI.",
@@ -36,7 +34,7 @@ return {
 end
 locales.deDE = function()
 return {
-	here="Hier geöffnet", browse="Entdecke Chevs Addons mit Videos und Links zu CurseForge.",
+	here="Aktuelles Addon", browse="Entdecke Chevs Addons mit Videos und Links zu CurseForge.",
 	quests={"Gruppenquests","Sieh vor dem Kampf, wem die Quest für den Boss noch fehlt.",
 	"Questlogs vergleichen","Öffne mit /questtogether pql das Gruppenquestlog. Filtere nach fehlenden Quests und teile geeignete Quests mit der Gruppe.",
 	"Fortschritt im Blick","Zeige auf eine verfolgte Quest, um die Ziele aller Spieler zu sehen. Fixiere eine Quest dauerhaft. Das klappt auch mit FlareUI.",
@@ -59,7 +57,7 @@ return {
 end
 locales.esES = function()
 return {
-	here="Abierto desde aquí", browse="Descubre los addons de Chev, sus vídeos y los enlaces de CurseForge.",
+	here="Addon actual", browse="Descubre los addons de Chev, sus vídeos y los enlaces de CurseForge.",
 	quests={"Misiones en grupo","Antes de atacar al jefe, comprueba si a alguien le falta la misión.",
 	"Compara registros","Abre el registro de grupo con /questtogether pql. Filtra las misiones que te faltan y comparte con el grupo las que lo permitan.",
 	"Consulta los objetivos","Pasa el ratón sobre una misión en seguimiento para ver el progreso de cada jugador. Fija una misión para tenerla a la vista. También funciona con FlareUI.",
@@ -82,7 +80,7 @@ return {
 end
 locales.frFR = function()
 return {
-	here="Ouvert depuis ici", browse="Découvrez les addons de Chev, leurs vidéos et leurs liens CurseForge.",
+	here="Addon actuel", browse="Découvrez les addons de Chev, leurs vidéos et leurs liens CurseForge.",
 	quests={"Quêtes en groupe","Vérifiez que tout le monde a la quête avant d’attaquer le boss.",
 	"Comparez les journaux","Ouvrez le journal de groupe avec /questtogether pql. Filtrez les quêtes qui vous manquent et partagez celles qui le permettent.",
 	"Suivez les objectifs","Survolez une quête suivie pour voir les objectifs de chacun. Épinglez une quête pour la garder à l’écran. Fonctionne aussi avec FlareUI.",
@@ -105,7 +103,7 @@ return {
 end
 locales.itIT = function()
 return {
-	here="Aperto da qui", browse="Scopri gli addon di Chev con video e link a CurseForge.",
+	here="Addon attuale", browse="Scopri gli addon di Chev con video e link a CurseForge.",
 	quests={"Missioni in gruppo","Controlla chi deve ancora prendere la missione prima di affrontare il boss.",
 	"Confronta i registri","Apri il registro del gruppo con /questtogether pql. Filtra le missioni che ti mancano e condividi quelle che lo consentono.",
 	"Segui gli obiettivi","Passa il mouse su una missione tracciata per vedere i progressi di ognuno. Fissala per tenerla sullo schermo. Funziona anche con FlareUI.",
@@ -128,7 +126,7 @@ return {
 end
 locales.ptBR = function()
 return {
-	here="Aberto por aqui", browse="Conheça os addons do Chev, assista aos vídeos e acesse os links do CurseForge.",
+	here="Addon atual", browse="Conheça os addons do Chev, assista aos vídeos e acesse os links do CurseForge.",
 	quests={"Missões em grupo","Antes de puxar o chefe, descubra quem ainda precisa pegar a missão.",
 	"Compare os registros","Abra o registro do grupo com /questtogether pql. Filtre as missões que faltam e compartilhe as que permitirem.",
 	"Acompanhe os objetivos","Passe o mouse sobre uma missão rastreada para ver o progresso de cada jogador. Fixe a missão na tela. Também funciona com FlareUI.",
@@ -151,7 +149,7 @@ return {
 end
 locales.ruRU = function()
 return {
-	here="Открыто отсюда", browse="Посмотрите ролики об аддонах Chev и скопируйте ссылки на CurseForge.",
+	here="Текущий аддон", browse="Посмотрите ролики об аддонах Chev и скопируйте ссылки на CurseForge.",
 	quests={"Задания группы","Узнайте, кто ещё не взял задание, до начала боя с боссом.",
 	"Сравнение журналов","Откройте журнал группы командой /questtogether pql. Найдите недостающие задания с помощью фильтра и поделитесь доступными заданиями.",
 	"Прогресс каждого","Наведите курсор на отслеживаемое задание, чтобы увидеть цели каждого игрока. Закрепите задание на экране. Поддерживается и FlareUI.",
@@ -247,8 +245,8 @@ function Lib.Portfolio(locale)
 	local entries = {}
 	for i, spec in ipairs(catalog) do
 		local article, rows = text[spec.tag], {}
-		for n, icon in ipairs(spec.icons) do
-			rows[n] = { icon=icon, title=article[2*n+1], text=article[2*n+2] }
+		for n = 1,(#article-2)/2 do
+			rows[n] = { title=article[2*n+1], text=article[2*n+2] }
 		end
 		local project = Lib.AddonListing(spec.id)
 		entries[i] = { id=spec.id, title=project.title, command=project.command, url=Lib.AddonURL(spec.id),
