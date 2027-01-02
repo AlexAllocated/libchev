@@ -76,3 +76,24 @@ Test("showcase rows fit a compact editor and a wide dialog on repeated layout", 
 		Equal(card.hint.y + card.hint.height, 54 + 283)
 	end
 end)
+
+Test("all portfolio articles have the same facts, project identity and media across locales", function()
+	local lib=Load()
+	local base=lib.Portfolio("enUS")
+	for _,locale in ipairs({"enUS","deDE","frFR","esES","esMX","itIT","koKR","zhTW","zhCN","ruRU","ptBR"}) do
+		local catalog, here, browse = lib.Portfolio(locale)
+		assert(#catalog==3 and here and browse)
+		for i,row in ipairs(catalog) do
+			Equal(row.id,base[i].id)
+			Equal(row.url,lib.AddonURL(row.id))
+			assert(#row.rows==5 and row.lead and row.tag)
+			assert((row.poster and row.duration and row.ratio) or row.id=="NoPoizen")
+			for n,section in ipairs(row.rows) do
+				assert(section.title and section.text and section.icon)
+				if locale~="enUS" then assert(section.text~=base[i].rows[n].text) end
+			end
+		end
+	end
+	base[1].rows[1].title = "edited"
+	assert(lib.Portfolio("enUS")[1].rows[1].title ~= "edited")
+end)
