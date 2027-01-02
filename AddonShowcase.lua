@@ -180,7 +180,7 @@ local function geometry(width, height, preference)
 	}
 end
 
-local function navigation(self,opts,here)
+local function navigation(self,opts)
 	local root, create = self.root, opts.create
 	local header = line(root,0,0,1,1,rail)
 	local ruleTop = line(root,0,0,1,1,rule)
@@ -198,7 +198,7 @@ local function navigation(self,opts,here)
 		b.icon = image(b)
 		b.icon:SetTexture(opts.media..item.id..".tga")
 		b.title = label(b,17,ink,item.title)
-		b.status = label(b,13,item.color,item.id==opts.host and here or opts.loaded)
+		b.status = label(b,13,item.color,opts.loaded)
 		b.tag = label(b,13,soft,item.tag)
 	end
 	local function arrow(text, delta)
@@ -275,6 +275,7 @@ local function overview(self,opts,allowed)
 	self.poster = image(watch)
 	local play = image(watch)
 	play:SetTexture(Lib.videoChrome)
+	Lib.BindVideoColor(play,"accent")
 	play:SetTexCoord(0,68/256,186/256,254/256)
 	self.playLabel = label(watch,17,ink,Lib.VideoTranslator(opts.locale)("Play"))
 	self.duration = label(watch,16,soft,nil,"RIGHT")
@@ -473,14 +474,14 @@ local function actions(self,opts,allowed)
 end
 
 function Lib.CreateAddonPortfolio(parent, opts)
-	local entries, here = Lib.Portfolio(opts.locale)
+	local entries = Lib.Portfolio(opts.locale)
 	local root = opts.create("Frame",parent)
 	local self = {root=root, entries=entries, buttons={}, rows={}, first=1, limit=0}
 	local function allowed()
 		return root:IsVisible() and Lib.CanMutateOwnedRegion(root) and (not opts.canEdit or opts.canEdit())
 	end
 	fill(root,paper)
-	navigation(self,opts,here)
+	navigation(self,opts)
 	overview(self,opts,allowed)
 	reader(self,opts)
 	actions(self,opts,allowed)

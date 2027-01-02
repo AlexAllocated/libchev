@@ -32,6 +32,46 @@ function Lib.VideoTranslator(locale)
 	return function(key) return labels and labels[wordIndex[key]] or key end
 end
 
+-- Private to this embed. Only chrome is bound, never a film's own artwork.
+local defaults = {
+	frame = {.115, .145, .19}, button = {.245, .30, .38}, text = {.96, .975, 1},
+	muted = {.76, .81, .89}, accent = {.42, .82, 1}, track = {.32, .37, .45},
+}
+local colors = defaults
+local bindings = setmetatable({}, {__mode="k"})
+
+local function paint(region, binding)
+	local rgb = colors[binding.role]
+	local ui, method = binding.ui, binding.method
+	if ui then
+		ui:CallOwnedUI(region, method, rgb[1], rgb[2], rgb[3])
+	else
+		region[method](region, rgb[1], rgb[2], rgb[3])
+	end
+end
+
+-- A host can also bind its own footer labels or custom launch controls.
+function Lib.BindVideoColor(region, role, method, ui)
+	assert(defaults[role], "Unknown video skin role")
+	local binding = {role=role, method=method or "SetVertexColor", ui=ui}
+	bindings[region] = binding
+	paint(region, binding)
+end
+
+-- Supply a complete or partial RGB palette. Nil restores the standard skin.
+function Lib.SetVideoSkin(skin)
+	local palette = {}
+	for role, fallback in pairs(defaults) do
+		local value = skin and skin[role] or fallback
+		for i = 1, 3 do
+			assert(type(value[i])=="number" and value[i]>=0 and value[i]<=1, "Invalid video skin "..role)
+		end
+		palette[role] = {value[1], value[2], value[3]}
+	end
+	colors = palette
+	for region, binding in pairs(bindings) do paint(region, binding) end
+end
+
 function Lib.NewVideoPlayer(options)
 	local levels = options.volumeLevels or 1
 	assert(levels > 0 and options.width > 0 and options.height > 0, "Invalid video dimensions or volume levels")
@@ -218,16 +258,18 @@ local function crop(player, texture, left, top, right, bottom)
 	player:call(texture, "SetTexCoord", left / 256, right / 256, top / 256, bottom / 256)
 end
 
-local function art(player, parent, layer, left, top, right, bottom)
+local function art(player, parent, layer, role, left, top, right, bottom)
 	local texture = player:call(parent, "CreateTexture", nil, layer)
 	player:call(texture, "SetTexture", atlas)
+	Lib.BindVideoColor(texture, role, "SetVertexColor", player.options.ui)
 	crop(player, texture, left, top, right, bottom)
 	return texture
 end
 
-local function solid(player, parent, layer, r, g, b, a)
+local function solid(player, parent, layer, role, alpha)
 	local texture = player:call(parent, "CreateTexture", nil, layer)
-	player:call(texture, "SetColorTexture", r, g, b, a)
+	Lib.BindVideoColor(texture, role, "SetColorTexture", player.options.ui)
+	if alpha then player:call(texture, "SetAlpha", alpha) end
 	return texture
 end
 
@@ -266,24 +308,24 @@ local function hint(player, shell, control, title)
 	control.refreshHint = show
 end
 
-local function button(player, frame, shell, cell, molded, width, height, action, dismiss, parent)
+local function button(player, frame, shell, cell, raised, width, height, action, dismiss, parent)
 	local control = player:create("Button", parent or shell.transport)
 	player:call(control, "SetSize", width, height)
-	local wide = molded == "footer"
+	local wide = raised == "footer"
 	local normalY, pressedY, faceWidth = wide and 40 or 2, wide and 74 or 2, wide and 86 or 33
-	if molded then
+	if raised then
 		for _, face in ipairs({{"SetNormalTexture", 168, normalY}, {"SetPushedTexture", wide and 168 or 208, pressedY}}) do
-			local texture = art(player, control, "BACKGROUND", face[2], face[3], face[2] + faceWidth, face[3] + 30)
+			local texture = art(player, control, "BACKGROUND", "button", face[2], face[3], face[2] + faceWidth, face[3] + 30)
 			player:call(texture, "SetAllPoints", control)
 			player:call(control, face[1], texture)
 		end
 	end
-	local hover = art(player, control, "ARTWORK", 168, normalY, 168 + faceWidth, normalY + 30)
+	local hover = art(player, control, "ARTWORK", "accent", 168, normalY, 168 + faceWidth, normalY + 30)
 	player:call(hover, "SetAllPoints", control)
-	player:call(hover, "SetAlpha", .33)
+	player:call(hover, "SetAlpha", .19)
 	player:call(control, "SetHighlightTexture", hover, "ADD")
 	if cell then
-		control.glyph = art(player, control, "OVERLAY", cell, 117, cell + 24, 141)
+		control.glyph = art(player, control, "OVERLAY", "text", cell, 117, cell + 24, 141)
 		player:call(control.glyph, "SetSize", 20, 20)
 		player:call(control.glyph, "SetPoint", "CENTER", control, "CENTER", 0, 0)
 	end
@@ -297,7 +339,7 @@ local function button(player, frame, shell, cell, molded, width, height, action,
 	return control
 end
 
--- The wide mold has a 72-pixel face inside the 86-pixel texture.
+-- The wide button has a 72-pixel face inside the 86-pixel texture.
 local function footerWidth(textWidth)
 	return math.max(90, math.ceil((textWidth + 10) * 86 / 72))
 end
@@ -306,7 +348,7 @@ local function footerButton(player, frame, shell, text, action, dismiss)
 	local control = button(player, frame, shell, nil, "footer", 90, 30, action, dismiss, shell)
 	control.label = player:call(control, "CreateFontString", nil, "OVERLAY", "GameFontHighlight")
 	player:call(control.label, "SetPoint", "CENTER", control, "CENTER", 0, 1)
-	player:call(control.label, "SetTextColor", 1, .92, .77)
+	Lib.BindVideoColor(control.label, "text", "SetTextColor", player.options.ui)
 	player:call(control.label, "SetWordWrap", false)
 	player:call(control.label, "SetText", text)
 	local textWidth = player:number(player:call(control.label, "GetStringWidth")) or 60
@@ -320,23 +362,19 @@ function Player:Build(frame)
 	self.frame = frame
 	local shell = self:create("Frame", frame)
 	self:call(shell, "SetAllPoints", frame)
-	shell.slices, shell.scores = {}, {}
+	shell.slices = {}
 	local x, y = {0, 10, 150, 160}, {0, 28, 65, 104}
 	for row = 1, 3 do
 		for col = 1, 3 do
-			shell.slices[#shell.slices + 1] = art(self, shell, "BACKGROUND", x[col], y[row], x[col+1], y[row+1])
+			shell.slices[#shell.slices + 1] = art(self, shell, "BACKGROUND", "frame", x[col], y[row], x[col+1], y[row+1])
 		end
 	end
-	local cuff = art(self, shell, "BORDER", 0, 158, 60, 183)
-	self:call(cuff, "SetSize", 60, 25)
-	self:call(cuff, "SetPoint", "TOPLEFT", shell, "TOPLEFT", 2, -2)
 	shell.caption = self:call(shell, "CreateFontString", nil, "OVERLAY", "GameFontNormal")
 	self:call(shell.caption, "SetText", options.title)
-	self:call(shell.caption, "SetTextColor", 1, .89, .73)
+	Lib.BindVideoColor(shell.caption, "text", "SetTextColor", options.ui)
 	self:call(shell.caption, "SetWordWrap", false)
 	self:call(shell.caption, "SetPoint", "TOP", shell, "TOP", 0, -7)
-	shell.captionWidth = self:number(self:call(shell.caption, "GetStringWidth")) or 220
-	local grip = art(self, shell, "OVERLAY", 150, 117, 174, 141)
+	local grip = art(self, shell, "OVERLAY", "muted", 150, 117, 174, 141)
 	shell.gripArt = grip
 	self:call(grip, "SetSize", 20, 20)
 	self:call(grip, "SetPoint", "BOTTOMRIGHT", shell, "BOTTOMRIGHT", -4, 4)
@@ -350,12 +388,12 @@ function Player:Build(frame)
 	shell.poster = self:create("Frame", shell)
 	self:call(shell.poster, "SetAllPoints", stage)
 	self:call(shell.poster, "SetFrameLevel", stage.pictureTop + 2)
-	local shade = solid(self, shell.poster, "BACKGROUND", .095, .044, .044, .08)
+	local shade = solid(self, shell.poster, "BACKGROUND", "frame", .08)
 	self:call(shade, "SetAllPoints", shell.poster)
 	shell.launch = self:create("Button", shell.poster)
 	self:call(shell.launch, "SetPoint", "CENTER", shell.poster, "CENTER", 0, 0)
 	for _, face in ipairs({{"SetNormalTexture", 0}, {"SetPushedTexture", 72}, {"SetHighlightTexture", 0}}) do
-		local texture = art(self, shell.launch, "ARTWORK", face[2], 186, face[2] + 68, 254)
+		local texture = art(self, shell.launch, "ARTWORK", "accent", face[2], 186, face[2] + 68, 254)
 		self:call(texture, "SetAllPoints", shell.launch)
 		if face[1] == "SetHighlightTexture" then
 			self:call(texture, "SetAlpha", .23)
@@ -378,7 +416,7 @@ function Player:Build(frame)
 	if options.makeFooter then options.makeFooter(frame, shell, function(text, action, dismissible)
 		return footerButton(self, frame, shell, text, action, dismissible)
 	end) end
-	local rule = solid(self, shell.transport, "BORDER", .70, .45, .27, .48)
+	local rule = solid(self, shell.transport, "BORDER", "track", .65)
 	self:call(rule, "SetPoint", "BOTTOMLEFT", shell, "BOTTOMLEFT", 13, actionRow + 2)
 	self:call(rule, "SetPoint", "BOTTOMRIGHT", shell, "BOTTOMRIGHT", -13, actionRow + 2)
 	self:call(rule, "SetHeight", 1)
@@ -395,12 +433,13 @@ function Player:Build(frame)
 	local cc = self:call(subtitles, "CreateFontString", nil, "OVERLAY", "GameFontHighlightSmall")
 	self:call(cc, "SetPoint", "CENTER", subtitles, "CENTER", 0, 1)
 	self:call(cc, "SetText", "CC")
-	local ccUnderline = solid(self, subtitles, "OVERLAY", 1, .82, .48, 1)
+	Lib.BindVideoColor(cc, "text", "SetTextColor", options.ui)
+	local ccUnderline = solid(self, subtitles, "OVERLAY", "accent")
 	self:call(ccUnderline, "SetSize", 16, 2)
 	self:call(ccUnderline, "SetPoint", "BOTTOM", subtitles, "BOTTOM", 0, 5)
 	shell.time = self:call(shell.transport, "CreateFontString", nil, "OVERLAY", "GameFontHighlightSmall")
 	self:call(shell.time, "SetPoint", "RIGHT", subtitles, "LEFT", -8, 0)
-	self:call(shell.time, "SetTextColor", .99, .88, .70)
+	Lib.BindVideoColor(shell.time, "muted", "SetTextColor", options.ui)
 
 	local function audioSlider(maximum, step)
 		local control = self:create("Slider", shell.transport)
@@ -409,11 +448,11 @@ function Player:Build(frame)
 		self:call(control, "SetHeight", 24)
 		self:call(control, "SetMinMaxValues", 0, maximum)
 		self:call(control, "SetValueStep", step)
-		local track = solid(self, control, "BACKGROUND", .12, .06, .047, 1)
+		local track = solid(self, control, "BACKGROUND", "track")
 		self:call(track, "SetPoint", "LEFT", control, "LEFT", 7, 0)
 		self:call(track, "SetPoint", "RIGHT", control, "RIGHT", -7, 0)
 		self:call(track, "SetHeight", 5)
-		local thumb = art(self, control, "OVERLAY", 98, 157, 114, 173)
+		local thumb = art(self, control, "OVERLAY", "accent", 98, 157, 114, 173)
 		self:call(thumb, "SetSize", 16, 16)
 		self:call(control, "SetThumbTexture", thumb)
 		return control, track
@@ -439,7 +478,7 @@ function Player:Build(frame)
 	local slider, track = audioSlider(stage.duration, .05)
 	shell.slider = slider
 	self:call(slider, "SetPoint", "BOTTOMLEFT", shell, "BOTTOMLEFT", trackLeft, actionRow + 8)
-	shell.progress = solid(self, slider, "BORDER", .88, .61, .32, 1)
+	shell.progress = solid(self, slider, "BORDER", "accent")
 	self:call(shell.progress, "SetPoint", "LEFT", track, "LEFT", 0, 0)
 	self:call(shell.progress, "SetHeight", 3)
 	self:call(slider, "SetScript", "OnValueChanged", function(_, value, userInput)
@@ -456,9 +495,10 @@ function Player:Build(frame)
 	end
 	shell.hint = self:create("Frame", shell)
 	self:call(shell.hint, "SetFrameLevel", stage.pictureTop + 4)
-	local paper = solid(self, shell.hint, "BACKGROUND", .17, .09, .075, .98)
+	local paper = solid(self, shell.hint, "BACKGROUND", "frame", .98)
 	self:call(paper, "SetAllPoints", shell.hint)
 	shell.hintText = self:call(shell.hint, "CreateFontString", nil, "OVERLAY", "GameFontHighlightSmall")
+	Lib.BindVideoColor(shell.hintText, "text", "SetTextColor", options.ui)
 	self:call(shell.hintText, "SetPoint", "CENTER", shell.hint)
 	self:call(shell.hint, "Hide")
 	hint(self, shell, shell.play, function() return stage.playing and L("Pause") or L("Play") end)
@@ -538,20 +578,7 @@ function Player:Fit(width, height)
 			self:call(texture, "SetSize", math.max(1, x[col+1] - x[col]), math.max(1, y[row+1] - y[row]))
 		end
 	end
-	local scores = math.max(0, math.floor((width - 105) / 56))
-	for i = 1, scores do
-		local score = shell.scores[i]
-		if not score then
-			score = art(self, shell, "BORDER", 75, 158, 83, 182)
-			shell.scores[i] = score
-			self:call(score, "SetSize", 8, 24)
-		end
-		local seamX = 51 + i * (width - 94) / (scores + 1)
-		self:call(score, "SetPoint", "TOPLEFT", shell, "TOPLEFT", seamX, -2)
-		local clearsTitle = math.abs(seamX + 4 - width / 2) > shell.captionWidth / 2 + 12
-		self:call(score, clearsTitle and "Show" or "Hide")
-	end
-	for i = scores + 1, #shell.scores do self:call(shell.scores[i], "Hide") end
+	self:call(shell.caption, "SetWidth", math.max(1, width - 88))
 	local sliderWidth = math.max(16, width - trackLeft - self.trackRight)
 	self:call(shell.slider, "SetWidth", sliderWidth)
 	shell.trackWidth, shell.lastPosition = sliderWidth - 14, nil
@@ -562,8 +589,8 @@ function Player:Fit(width, height)
 	self:call(shell.gripArt, "SetSize", gripSize, gripSize)
 	self:call(shell.gripArt, "SetPoint", "BOTTOMRIGHT", shell, "BOTTOMRIGHT", -gripInset, gripInset)
 	self:call(stage, "SetPoint", "CENTER", shell, "CENTER", 0, (lowerRim - header) / 2)
-	local medallion = math.min(118, math.max(72, self.options.height * scale * .21))
-	self:call(shell.launch, "SetSize", medallion, medallion)
+	local launchSize = math.min(118, math.max(72, self.options.height * scale * .21))
+	self:call(shell.launch, "SetSize", launchSize, launchSize)
 	if scale > 0 then
 		self:call(stage, "SetSize", self.options.width * scale, self.options.height * scale)
 		self:call(stage.canvas, "SetScale", scale)

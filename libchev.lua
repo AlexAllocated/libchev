@@ -2,7 +2,7 @@
 -- Private embedding: every addon receives its own library through its loader
 -- namespace. No global registry, Blizzard mutation, hooks, events or saved data.
 local _, namespace = ...
-local LibChev = { VERSION = "1.15.0", API_VERSION = 1 }
+local LibChev = { VERSION = "1.16.0", API_VERSION = 1 }
 local unpackValues = unpack or table.unpack
 local secret = type(issecretvalue) == "function" and issecretvalue or nil
 local accessible = type(canaccessvalue) == "function" and canaccessvalue or nil
@@ -848,10 +848,11 @@ function PatchNotes:CreateReleaseFilmPoster(parent, width, media, playIcon, laun
 	end
 	local shade = button:CreateTexture(nil, "BORDER")
 	shade:SetAllPoints()
-	shade:SetColorTexture(.04, .02, .02, 1)
+	shade:SetColorTexture(0, 0, 0, 1)
 	local icon = button:CreateTexture(nil, "ARTWORK")
 	icon:SetPoint("CENTER")
 	icon:SetTexture(playIcon or LibChev.videoChrome)
+	if not playIcon then LibChev.BindVideoColor(icon, "accent") end
 	local size
 	local function state(scale, darkness, pressed)
 		if not playIcon then

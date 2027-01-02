@@ -15,6 +15,20 @@ QT, CB, NP = (ROOT / name for name in ('QuestTogether', 'chocolatebars', 'NoPoiz
 MEDIA = QT / 'Media/LoginAnnouncements'
 
 
+def vial_icon():
+    # The vector master already exposes a standalone symbol. Only export that
+    # element so the background and lettering never enter the small icon.
+    png = subprocess.check_output([
+        'rsvg-convert', '--export-id', 'poison-vial', '--height', '240',
+        '--page-width', '256', '--page-height', '256', '--left', '37', '--top', '8',
+        NP/'logo.svg',
+    ])
+    return subprocess.check_output([
+        'magick', 'png:-', '-type', 'TrueColorAlpha', '-depth', '8',
+        '-compress', 'none', 'tga:-',
+    ], input=png)
+
+
 def portable_chocolate():
     """Pack the English assets and one mix into a lazy data-only reel."""
     with tempfile.TemporaryDirectory() as temp:
@@ -59,8 +73,7 @@ if __name__ == '__main__':
             'BarPoster.tga':still(CB/'docs/gallery/ChocolateBars-Commercial.mp4',7.5),
             'QuestTogether.tga':(QT/'Media/QuestTogetherIcon.tga').read_bytes(),
             'chocolatebars.tga':(QT/'Media/ChocolateBarsIcon.tga').read_bytes(),
-            'NoPoizen.tga':subprocess.check_output(['magick',str(NP/'logo.png'),'-resize','256x256','-depth','8',
-                                                    '-compress','none','tga:-'])}
+            'NoPoizen.tga':vial_icon()}
     code,bar = portable_chocolate()
     for host in (QT,CB,NP):
         install(host,assets,code,bar)

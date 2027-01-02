@@ -23,6 +23,9 @@ Test("film plays only on request and removes its driver on hide, pause and compl
 	local function noop() end
 	local function create(kind)
 		local f={ shown=true }
+		function f:SetVertexColor(...) self.tint={...} end
+		function f:SetTextColor(...) self.ink={...} end
+		function f:SetColorTexture(...) self.fill={...} end
 		function f:SetScript(key,value) self[key]=value end
 		function f:Show() self.shown=true end
 		function f:Hide() if self.shown then self.shown=false; if self.OnHide then self:OnHide() end end end
@@ -51,6 +54,30 @@ Test("film plays only on request and removes its driver on hide, pause and compl
 	assert(ok and player)
 	local shell,controls,stage=player.frame,player.shell,player.stage
 	assert(stage.OnUpdate); Equal(sounds,1)
+	local default = controls.progress.fill
+	assert(default[3]>default[1] and controls.slices[1].tint[1]<.2)
+	local before, running = #objects, stage.OnUpdate
+	local accent={.84,.61,.37}
+	lib.SetVideoSkin({accent=accent,text={.91,.90,.88},frame={.22,.14,.19}})
+	Equal(controls.slices[1].tint[1],.22)
+	Equal(controls.play.glyph.tint[1],.91)
+	Equal(controls.caption.ink[3],.88)
+	Equal(controls.hintText.ink[1],.91)
+	Equal(controls.progress.fill[1],.84)
+	accent[1]=0
+	local poster=create("texture")
+	lib.BindVideoColor(poster,"accent")
+	Equal(poster.tint[1],.84)
+	local other = Load()
+	local separate=create("texture")
+	other.BindVideoColor(separate,"accent")
+	Equal(separate.tint[1],default[1])
+	lib.SetVideoSkin()
+	Equal(poster.tint[1],default[1])
+	Equal(controls.progress.fill[1],default[1])
+	Equal(stage.OnUpdate,running)
+	Equal(#objects,before+2)
+	Equal(sounds,1)
 	controls.play:OnClick();assert(not stage.OnUpdate)
 	controls.play:OnClick();stage:OnUpdate(2);assert(not stage.OnUpdate)
 	controls.mute:OnClick();controls.replay:OnClick();assert(stage.OnUpdate); Equal(sounds,1)

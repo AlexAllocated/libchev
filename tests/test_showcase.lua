@@ -136,7 +136,7 @@ local function browser(lib,locale)
 	function methods:GetValue() return self.value end
 	function methods:SetVerticalScroll(n) self.offset=n end
 	for name in ("IsForbidden IsProtected"):gmatch("%S+") do methods[name]=function() return false end end
-	for name in ("SetFrameStrata SetToplevel EnableMouse SetColorTexture ClearAllPoints SetJustifyH SetJustifyV SetWordWrap SetTextColor SetBlendMode SetTexture SetTexCoord EnableMouseWheel SetOrientation SetValueStep SetThumbTexture SetScrollChild SetAutoFocus SetFontObject SetTextInsets SetMinMaxValues Raise ClearFocus"):gmatch("%S+") do methods[name]=noop end
+	for name in ("SetFrameStrata SetToplevel EnableMouse SetVertexColor SetColorTexture ClearAllPoints SetJustifyH SetJustifyV SetWordWrap SetTextColor SetBlendMode SetTexture SetTexCoord EnableMouseWheel SetOrientation SetValueStep SetThumbTexture SetScrollChild SetAutoFocus SetFontObject SetTextInsets SetMinMaxValues Raise ClearFocus"):gmatch("%S+") do methods[name]=noop end
 	local screen=create("Frame")
 	screen:SetSize(1440,900)
 	local f=lib.NewPortfolioWindow(screen,{
@@ -155,6 +155,8 @@ Test("fullscreen portfolio measures every article within the available screen an
 		local f,screen,state=browser(Load(),locale)
 		local c,created=f.card,state.created
 		Equal(c.index,2)
+		assert(c.buttons[1].status.shown and c.buttons[1].status.text=="Loaded")
+		assert(not c.buttons[2].status.shown and c.buttons[2].tag.shown)
 		for _,size in ipairs({{1024,768},{1366,768},{1920,1080},{3440,1440},{3840,2160},{800,600}}) do
 			screen:SetSize(unpack(size))
 			f.scripts.OnSizeChanged(f,unpack(size))

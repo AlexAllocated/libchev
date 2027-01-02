@@ -46,13 +46,17 @@ local log = LibChev.NewLog()
 LibChev.AppendLog(log, "Addon initialized", "CORE")
 ```
 
-The core exports `VERSION = "1.15.0"` and `API_VERSION = 1`. Optional modules extend only that same private object. Never load the library via a separate addon or publish the object in a global registry. Different embedded versions may coexist in either addon load order.
+The core exports `VERSION = "1.16.0"` and `API_VERSION = 1`. Optional modules extend only that same private object. Never load the library via a separate addon or publish the object in a global registry. Different embedded versions may coexist in either addon load order.
 
 ## More Addons by Chev
 
 Use `NewPortfolioWindow(UIParent, options)` for the fullscreen browser. The screen anchors stay fixed and the reader reflows on size changes without a polling loop. Provide `dismiss` and `scale` callbacks for a managed host with its own close action and preferred zoom. Embed `CreateAddonPortfolio(parent, options)` at x,y with an explicit width and height for a bounded panel. Provide the host ID, locale, UI factory, loaded-state adapter, localized title, loaded, copy and hint labels, local media directory, play and stop callbacks. Standalone hosts can pass a named frame in `options.window` and register it in `UISpecialFrames` for Escape. Use `PortfolioCinema` for the standard player. Keep the window and player local to each host. Open on the first other project and keep explicit selections on reopen. The project tabs page independently of the feature list. The introduction, film and copy controls stay in view while the list scrolls. Adding a listing requires an ID, command and slug in AddonShowcase.lua, a spec and localized articles in PortfolioCatalog.lua and a local icon. Omit poster and duration for projects without a film.
 
 Only the explicitly requested film creates its timeline and player. To refresh local assets run `python3 scripts/portfolio.py --quest-master /path/to/approved/master.mp4` in this sibling checkout. This exports stills, local reel factories and a hashed inventory. All hosts use the same LibChev tiled player. QT supplies its localized sheets, captions, volume mixes and saved preferences. Other hosts include only the English data and one mix. The Lua 5.1 exporter reads the three generated data files, remaps referenced sprites and tiles and never reads feature code.
+
+### Video appearance
+
+The default player uses a neutral slate frame, white controls and a blue highlight. Each private embed can call `LibChev.SetVideoSkin({frame=p.deep, button=p.surface, text=p.ink, muted=p.muted, accent=p.accent, track=p.line})` with normalized RGB triples. Omitted roles use the defaults. Call it again on a theme change or pass nil to reset. Existing players and standard poster controls repaint immediately without restarting the film. A custom footer can use `LibChev.BindVideoColor(label, "text", "SetTextColor", ui)` with the same optional managed UI owner as its player. The skin never tints film frames or custom poster images. Rebuild the neutral masks with `python3 scripts/build_video_chrome.py`.
 
 Use a trailing backslash on the host-local media directory in options.media. Supply options.audioAPI, locale and optional onVolume and onSubtitles callbacks to NewTiledVideoPlayer(options, reel). The reel contains picture, audio and captions tables. SetFilmLocale switches all three tracks together and falls back to enUS.
 
