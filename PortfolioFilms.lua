@@ -153,7 +153,13 @@ function Lib.PortfolioCinema(parent,env)
 		local shell=player:Build(window)
 		if env.introClosed then
 			window.close=shell.close
-			player.options.onFinished=function() window:Hide() end
+			-- Only the first-run host advances to setup at the final frame.
+			-- Ordinary portfolio and patch-note players keep their replay screen.
+			local advance=player.stage.advance
+			player.stage.advance=function(stage,elapsed)
+				advance(stage,elapsed)
+				if stage.ended then window:Hide() end
+			end
 		end
 		local width=id=="QuestTogether" and 980 or 816
 		window:SetSize(width,player:DefaultHeight(width))
