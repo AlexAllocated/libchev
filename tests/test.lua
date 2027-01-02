@@ -26,6 +26,34 @@ end
 local function Equal(a, b)
 	T.AssertEqual(a, b)
 end
+Test("shortcuts yield to pending, imported and native commands without invoking them", function()
+	local called = false
+	local function foreign() called = true end
+	local env = { SlashCmdList = { Other = foreign }, SLASH_Other1 = "/another", SLASH_Other2 = "/Cb" }
+	assert(not T.IsSlashAliasAvailable("/cb", env))
+	assert(T.IsSlashAliasAvailable("/chocolatebars", env))
+	env.SlashCmdList = {}
+	for _, key in ipairs({ "hash_SlashCmdList", "hash_ChatTypeInfoList", "hash_EmoteTokenList" }) do
+		env[key] = { ["/CB"] = foreign }
+		assert(not T.IsSlashAliasAvailable("/cB", env))
+		env[key] = nil
+	end
+	env.ChatTypeInfo, env.SLASH_CHANNEL1 = { CHANNEL = {} }, "/NP"
+	assert(not T.IsSlashAliasAvailable("/np", env))
+	env.IsSecureCmd = function(cmd) return cmd == "/QT" end
+	assert(not T.IsSlashAliasAvailable("/qt", env))
+	assert(T.IsSlashAliasAvailable("/cb", env))
+	assert(not called and env.SLASH_Other2 == "/Cb")
+end)
+
+Test("shortcut lookup fails closed on unavailable evidence", function()
+	local private = {}
+	local lib = Load({ issecretvalue = function(v) return v == private end })
+	assert(not lib.IsSlashAliasAvailable("/qt", { SlashCmdList = { A = true }, SLASH_A1 = private }))
+	assert(not lib.IsSlashAliasAvailable("/np", { IsSecureCmd = function() error("denied") end }))
+	assert(not lib.IsSlashAliasAvailable("no slash", {}))
+end)
+
 local function Policy()
 	local owner = { state = T.NewWorkState(), active = true, blocked = false, timers = {}, errors = {} }
 	local policy = {
@@ -58,7 +86,7 @@ Test("private copies in either load order cannot replace each other", function()
 		Equal(second.LibChev, b)
 		assert(a ~= b)
 		a.VERSION, a.AppendLog = "older-fixture", nil
-		Equal(b.VERSION, "1.11.1")
+		Equal(b.VERSION, "1.12.0")
 		Equal(type(b.AppendLog), "function")
 	end
 end)
@@ -692,7 +720,7 @@ Test("environment and diagnostic header sanitize client primitives", function()
 	Equal(env.build, "unknown")
 	Equal(env.locale, nil)
 	local text = T.DiagnosticReport("Fixture", "2", env):Text()
-	assert(text:find("library=libchev 1.11.1", 1, true))
+	assert(text:find("library=libchev 1.12.0", 1, true))
 	assert(text:find("client.locale=unknown", 1, true))
 end)
 Test("translation accepts only readable strings and falls back without foreign access", function()

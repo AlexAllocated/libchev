@@ -5,7 +5,7 @@ local _, ns = ...
 local Lib = assert(ns.LibChev)
 local listings = {
 	chocolatebars = { title = "ChocolateBars", command = "/chocolatebars", slug = "chocolatebars" },
-	QuestTogether = { title = "QuestTogether", command = "/qt pql", slug = "questtogether" },
+	QuestTogether = { title = "QuestTogether", command = "/questtogether pql", slug = "questtogether" },
 }
 
 function Lib.AddonURL(id)

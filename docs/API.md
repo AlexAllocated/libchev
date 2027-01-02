@@ -5,6 +5,7 @@ Load `libchev.lua` first, then `Debug.lua` and `DebugWindow.lua` for the common 
 ## Primitives, logs, and reports
 
 - `CanAccess(value)` gates available client accessibility/secret queries. Failed or nonboolean queries deny access. Absent queries support older clients; this is not a restriction-policy decision.
+- `IsSlashAliasAvailable("/alias"[, env])` checks secure commands, emotes, chat types, and pending and imported slash commands, case-insensitively. Call once at login before registering an optional shortcut. The caller owns its full command and handler. The optional environment is for isolated tests. No table is written or command executed.
 - `Text(value, fallback)` accepts accessible primitive values; other types get a type marker or owned string fallback. It never invokes foreign `__tostring`.
 - `Number(value)` returns accessible finite numbers; other inputs return nil.
 - `Category(value, fallback)` normalizes an accessible string to a bounded uppercase identifier.
