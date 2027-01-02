@@ -401,13 +401,14 @@ function Lib.CreateAddonPortfolio(parent, opts)
 		self:ClearFocus()
 		opts.stop()
 	end
-	root:SetScript("OnHide",function() self:Suspend() end)
+	local owner = opts.window or root
+	owner:SetScript("OnHide",function() self:Suspend() end)
 	return self
 end
 
 -- Standalone hosts use the same reading surface as managed windows.
 function Lib.NewPortfolioWindow(parent, opts)
-	local frame = opts.create("Frame",parent)
+	local frame = opts.window or opts.create("Frame",parent)
 	frame:Hide()
 	frame:SetSize(894,586)
 	frame:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -424,7 +425,7 @@ function Lib.NewPortfolioWindow(parent, opts)
 	place(label(frame,20,ink,opts.title),frame,22,4,730,49)
 	local close = button(opts.create,frame,772,10,108,38,function() frame:Hide() end)
 	place(label(close,15,soft,Lib.VideoTranslator(opts.locale)("Close"),"CENTER"),close,0,0,108,38)
-	opts.x,opts.y=2,56
+	opts.window,opts.x,opts.y=frame,2,56
 	frame.card=Lib.CreateAddonPortfolio(frame,opts)
 	function frame:Open(index)
 		if index and not self.card.entries[index] then return false end
