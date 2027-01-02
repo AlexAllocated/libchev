@@ -139,7 +139,7 @@ function Lib.PortfolioCinema(parent,env)
 	local cache, active = {}
 	local function build(id)
 		local player=playerFor(id,env)
-		local window=env.create("Frame",parent)
+		local window=env.newWindow and env.newWindow(parent) or env.create("Frame",parent)
 		window:Hide()
 		window:SetFrameStrata("FULLSCREEN_DIALOG")
 		window:SetFrameLevel(parent:GetFrameLevel()+50)
@@ -151,6 +151,10 @@ function Lib.PortfolioCinema(parent,env)
 		window:SetScript("OnDragStart",function() window:StartMoving() end)
 		window:SetScript("OnDragStop",function() window:StopMovingOrSizing() end)
 		local shell=player:Build(window)
+		if env.introClosed then
+			window.close=shell.close
+			player.options.onFinished=function() window:Hide() end
+		end
 		local width=id=="QuestTogether" and 980 or 816
 		window:SetSize(width,player:DefaultHeight(width))
 		player:Fit(window:GetWidth(),window:GetHeight())
@@ -168,7 +172,10 @@ function Lib.PortfolioCinema(parent,env)
 		window:SetScript("OnHide",function()
 			player:Stop()
 			player.stage.scrubbing,player.stage.resumeAfterScrub=false,false
-			if active==player then active=nil end
+			if active==player then
+				active=nil
+				if env.introClosed then env.introClosed() end
+			end
 		end)
 		return player
 	end
@@ -190,4 +197,42 @@ function Lib.PortfolioCinema(parent,env)
 		return active
 	end
 	return play,stop
+end
+
+-- Capture eligibility before the host populates its normal saved variables.
+-- A profile, character, version or unfinished preset is never an install marker.
+-- Keep this ticket in the host's session only, never in its account table.
+local function blank(saved)
+	return saved==nil or (type(saved)=="table" and next(saved)==nil)
+end
+
+function Lib.NewAccountIntro(account,character)
+	if not blank(account) or not blank(character) then return end
+	local id
+	if addon:lower()=="questtogether" and type(host.questTogetherReel)=="function" then id="QuestTogether"
+	elseif addon:lower()=="chocolatebars" and type(host.chocolateBarsReel)=="function" then id="chocolatebars"
+	else return end
+	local intro={id=id}
+	function intro:Close()
+		if self.player then self.player.frame:Hide() end
+	end
+	function intro:Start(env,resume)
+		if self.attempted then return self.player~=nil end
+		self.attempted=true
+		env.introClosed=function()
+			if not self.player then return end
+			self.player=nil
+			resume()
+		end
+		local play,stop=Lib.PortfolioCinema(env.screen,env)
+		local ok,result=pcall(play,id)
+		if not ok then
+			pcall(stop)
+			return false,result
+		end
+		if not result.frame:IsVisible() then stop(); return false end
+		self.player=result
+		return true
+	end
+	return intro
 end

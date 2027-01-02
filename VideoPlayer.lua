@@ -179,6 +179,7 @@ function Player:CreateStage(parent)
 			stage.controlTick = tick
 			sync(stage)
 		end
+		if stage.ended and o.onFinished then o.onFinished() end
 	end
 	return stage
 end

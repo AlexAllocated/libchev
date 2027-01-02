@@ -26,6 +26,7 @@ VERSION_FILES["1.15.0"] = VERSION_FILES["1.14.0"]
 VERSION_FILES["1.16.0"] = VERSION_FILES["1.15.0"]
 VERSION_FILES["1.17.0"] = VERSION_FILES["1.16.0"]
 VERSION_FILES["1.17.1"] = VERSION_FILES["1.17.0"]
+VERSION_FILES["1.18.0"] = VERSION_FILES["1.17.1"]
 REPOSITORY = "https://github.com/AlexAllocated/libchev"
 LEGACY_FILES = ("LibTogether.lua", "ReportWindow.lua", "SelfTests.lua", "LICENSE")
 LEGACY_REPOSITORY = "https://github.com/AlexAllocated/LibTogether"
@@ -120,7 +121,7 @@ def resolve_revision(ref):
 
 
 def source_payloads(revision, *, legacy=False):
-    names = LEGACY_FILES if legacy else VERSION_FILES["1.17.1"]
+    names = LEGACY_FILES if legacy else VERSION_FILES["1.18.0"]
     entries = git("ls-tree", "-z", revision, "--", *names).split(b"\0")
     tracked = {}
     for entry in entries:

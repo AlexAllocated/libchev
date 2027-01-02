@@ -201,3 +201,38 @@ Test("tiled reels gate sound on sheets, change tracks together and release only 
 	Equal(volume,0); Equal(cc,false); Equal(#stopped,4)
 	assert(not stage.OnUpdate and not stage.captionBand.shown)
 end)
+
+Test("new account intro requires the host's own reel and empty account and character data",function()
+	local media={questTogetherReel=function() end,chocolateBarsReel=function() end}
+	assert(not Load(nil,media,"NoPoizen").NewAccountIntro())
+	assert(not Load(nil,{},"QuestTogether").NewAccountIntro())
+	for _,id in ipairs({"QuestTogether","chocolatebars"}) do
+		local lib=Load(nil,media,id)
+		lib.releaseFilm={version="1.2.0"}
+		assert(not lib.NewAccountIntro({version=1},{}))
+		assert(not lib.NewAccountIntro({global={welcomeSetupComplete=false}}))
+		assert(not lib.NewAccountIntro({appearanceWelcomePending=true}))
+		assert(not lib.NewAccountIntro(nil,{welcomed=true}))
+		assert(not lib.NewAccountIntro("bad"))
+		Equal(lib.NewAccountIntro({},{}).id,id)
+		local ticket=lib.NewAccountIntro()
+		local calls,closed=0,0
+		lib.PortfolioCinema=function(_,env)
+			return function(key)
+				Equal(key,id)
+				calls=calls+1
+				return {frame={IsVisible=function() return true end,Hide=env.introClosed}}
+			end
+		end
+		local function start() return ticket:Start({},function() closed=closed+1 end) end
+		assert(start() and start())
+		ticket:Close()
+		ticket:Close()
+		assert(not start())
+		Equal(calls,1)
+		Equal(closed,1)
+		local failed=lib.NewAccountIntro()
+		lib.PortfolioCinema=function() return function() error("media") end,function() end end
+		assert(not failed:Start({}) and not failed:Start({}))
+	end
+end)

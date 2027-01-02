@@ -1,6 +1,6 @@
 -- OFFLINE ONLY: no TOC may load this file or its simulated client globals.
 local root = arg[1] or "."
-local function Load(overrides, namespace)
+local function Load(overrides, namespace, addonID)
 	local env = overrides or {}
 	if not getmetatable(env) then
 		setmetatable(env, { __index = _G })
@@ -14,7 +14,7 @@ local function Load(overrides, namespace)
 		else
 			chunk = assert(loadfile(root .. "/" .. file, "t", env))
 		end
-		chunk("Fixture", namespace)
+		chunk(addonID or "Fixture", namespace)
 	end
 	return namespace.LibChev
 end
@@ -86,7 +86,7 @@ Test("private copies in either load order cannot replace each other", function()
 		Equal(second.LibChev, b)
 		assert(a ~= b)
 		a.VERSION, a.AppendLog = "older-fixture", nil
-		Equal(b.VERSION, "1.17.1")
+		Equal(b.VERSION, "1.18.0")
 		Equal(type(b.AppendLog), "function")
 	end
 end)
@@ -720,7 +720,7 @@ Test("environment and diagnostic header sanitize client primitives", function()
 	Equal(env.build, "unknown")
 	Equal(env.locale, nil)
 	local text = T.DiagnosticReport("Fixture", "2", env):Text()
-	assert(text:find("library=libchev 1.17.1", 1, true))
+	assert(text:find("library=libchev 1.18.0", 1, true))
 	assert(text:find("client.locale=unknown", 1, true))
 end)
 Test("translation accepts only readable strings and falls back without foreign access", function()
