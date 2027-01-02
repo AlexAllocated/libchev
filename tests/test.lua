@@ -58,7 +58,7 @@ Test("private copies in either load order cannot replace each other", function()
 		Equal(second.LibChev, b)
 		assert(a ~= b)
 		a.VERSION, a.AppendLog = "older-fixture", nil
-		Equal(b.VERSION, "1.11.0")
+		Equal(b.VERSION, "1.11.1")
 		Equal(type(b.AppendLog), "function")
 	end
 end)
@@ -692,7 +692,7 @@ Test("environment and diagnostic header sanitize client primitives", function()
 	Equal(env.build, "unknown")
 	Equal(env.locale, nil)
 	local text = T.DiagnosticReport("Fixture", "2", env):Text()
-	assert(text:find("library=libchev 1.11.0", 1, true))
+	assert(text:find("library=libchev 1.11.1", 1, true))
 	assert(text:find("client.locale=unknown", 1, true))
 end)
 Test("translation accepts only readable strings and falls back without foreign access", function()
@@ -760,6 +760,17 @@ Test("translation accepts only readable strings and falls back without foreign a
 		end,
 	}))
 	Equal(isolated.Translate(policy, "Close"), "Fermer")
+end)
+
+Test("patch notes without an invite omit Discord controls and actions", function()
+	local lib, owner = Load({}), {}
+	lib.UsePatchNotes(owner, {})
+	Equal(owner:OpenDiscordSupport(), false)
+	Equal(owner:CreatePatchNotesDiscordButton(function() error("unexpected button") end), nil)
+	Equal(owner:GetReleaseNotesSeries("1.3.0-beta.2"), 1)
+	for _, url in ipairs({ false, "", "https://example.com", "https://discord.gg/abc?x" }) do
+		Equal(pcall(lib.UsePatchNotes, {}, { discordURL = url }), false)
+	end
 end)
 
 Test("patch note buttons use the invite of their own skin", function()

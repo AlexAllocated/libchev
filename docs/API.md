@@ -95,3 +95,7 @@ Call `LibChev.UseTips(owner, policy)` once per addon before login. The library c
 - `post` receives the instance and formatted text. Return true after a successful local print to advance `hintPool` in the store. A refill avoids the last ID if possible. Existing progress survives catalog additions and locale changes.
 - Call `owner:ScheduleStartupHint()` on login. `schedule` receives the instance, cancellation owner, callback and delay in seconds. Queue zero delay for the next frame and return whether the queue accepted it. Up to two retries follow two seconds apart. Manual `owner:ShowHint()` uses the same rotation even with automatic tips disabled.
 - For navigation, supply `actions`, a unique lowercase `linkType`, and `canOpen`. Each fixed action has a label callback, a run callback and an optional feature. Register your own local click handler. Pass only the action ID to `HandleHintActionLink`. `ParseHintActionLink` checks a full link payload. Unknown, inaccessible or restricted actions cannot run. Optional `canAccess`, `tooltip` and `onError` adapters support client-specific guards and diagnostics.
+
+## Patch notes without Discord
+
+Omit discordURL when using UsePatchNotes without a support invite. No Discord callbacks are needed. CreatePatchNotesDiscordButton returns nil and OpenDiscordSupport returns false. Configured invites still require a valid discord.gg URL and the host access policy.
