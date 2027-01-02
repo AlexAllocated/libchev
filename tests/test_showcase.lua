@@ -1,4 +1,5 @@
 local Test, Equal, Load = ...
+local unpack = unpack or table.unpack
 local function fixture(lib, id)
 	local state = {}
 	local function noop() end
@@ -96,4 +97,111 @@ Test("all portfolio articles have the same facts, project identity and media acr
 	end
 	base[1].rows[1].title = "edited"
 	assert(lib.Portfolio("enUS")[1].rows[1].title ~= "edited")
+end)
+
+-- Exercise full screen geometry with owned mock regions. Width-dependent
+-- font measurements model wrapping, including long localized paragraphs.
+local function browser(lib,locale)
+	local state = {stops=0,created=0}
+	local function noop() end
+	local methods = {}
+	local function create(kind,parent)
+		state.created=state.created+1
+		return setmetatable({kind=kind,parent=parent,scripts={},shown=true},{__index=methods})
+	end
+	function methods:CreateTexture() return create("Texture",self) end
+	function methods:CreateFontString() return create("FontString",self) end
+	function methods:SetScript(name,fn) self.scripts[name]=fn end
+	function methods:SetPoint(_,_,_,x,y) self.x,self.y=x,-y end
+	function methods:SetAllPoints(target) self.all=target end
+	function methods:SetScale(scale) self.scale=scale end
+	function methods:SetSize(w,h) self.w,self.h=w,h end
+	function methods:GetWidth() return self.w end
+	function methods:GetHeight() return self.h end
+	function methods:GetFont() return "font" end
+	function methods:SetFont(_,size) self.font=size end
+	function methods:SetText(text) self.text=text end
+	function methods:GetStringHeight()
+		local _,count=self.text:gsub("[^\128-\191]","")
+		return math.ceil(count*self.font*.58/self.w)*(self.font+4)
+	end
+	function methods:SetShown(v) self.shown=v end
+	function methods:Show() self.shown=true end
+	function methods:Hide()
+		self.shown=false
+		if self.scripts.OnHide then self.scripts.OnHide() end
+	end
+	function methods:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
+	function methods:SetValue(n) self.value=n end
+	function methods:GetValue() return self.value end
+	function methods:SetVerticalScroll(n) self.offset=n end
+	for name in ("IsForbidden IsProtected"):gmatch("%S+") do methods[name]=function() return false end end
+	for name in ("SetFrameStrata SetToplevel EnableMouse SetColorTexture ClearAllPoints SetJustifyH SetJustifyV SetWordWrap SetTextColor SetBlendMode SetTexture SetTexCoord EnableMouseWheel SetOrientation SetValueStep SetThumbTexture SetScrollChild SetAutoFocus SetFontObject SetTextInsets SetMinMaxValues Raise ClearFocus"):gmatch("%S+") do methods[name]=noop end
+	local screen=create("Frame")
+	screen:SetSize(1440,900)
+	local f=lib.NewPortfolioWindow(screen,{
+		host="QuestTogether", locale=locale, title="Portfolio", media="", copy="Copy", loaded="Loaded", hint="Ctrl+C",
+		create=create, isLoaded=function() return false end,
+		play=function(id) state.playing=id end,
+		stop=function() state.stops=state.stops+1;state.playing=nil end,
+	})
+	assert(f.all==screen and not f.scripts.OnUpdate and not f.scripts.OnDragStart)
+	assert(f:Open())
+	return f,screen,state
+end
+
+Test("fullscreen portfolio measures every article within the available screen and reuses controls", function()
+	for _,locale in ipairs({"enUS","deDE","frFR","esES","esMX","itIT","koKR","zhTW","zhCN","ruRU","ptBR"}) do
+		local f,screen,state=browser(Load(),locale)
+		local c,created=f.card,state.created
+		Equal(c.index,2)
+		for _,size in ipairs({{1024,768},{1366,768},{1920,1080},{3440,1440},{3840,2160},{800,600}}) do
+			screen:SetSize(unpack(size))
+			f.scripts.OnSizeChanged(f,unpack(size))
+			for i,item in ipairs(c.entries) do
+				assert(c:Select(i))
+				local g=c.layout
+				assert(math.abs(c.root.w*c.root.scale-size[1])<g.scale+.01)
+				assert(math.abs(c.root.h*c.root.scale-size[2])<g.scale+.01)
+				assert(c.buttons[i].marker.shown and c.buttons[i].shown)
+				assert(c.watch.shown==(item.poster~=nil) and c.art.shown~=c.watch.shown)
+				local media=c.watch.shown and c.watch or c.art
+				assert(c.lead.y+c.lead.h<=media.y and media.y+media.h<=g.h-g.band)
+				assert(media.x>=g.x and media.x+media.w<=g.reader)
+				if item.poster then assert(math.abs(c.poster.w-c.poster.h*item.ratio)<1) end
+				local bottom=0
+				for _,row in ipairs(c.rows) do
+					assert(row.title.y>=bottom and row.title.y+row.title.h<=row.text.y)
+					bottom=row.text.y+row.text.h
+				end
+				assert(bottom<=c.body.h and c.view.h+c.limit==c.body.h)
+				assert(c.link.x+c.link.w<=c.copy.x and c.copy.x+c.copy.w<=g.w)
+				Equal(c.bar.shown,c.limit>0)
+			end
+		end
+		Equal(state.created,created)
+	end
+end)
+
+Test("fullscreen portfolio resizes without restarting a film or discarding the reader position", function()
+	local f,screen,state=browser(Load(),"enUS")
+	local c=f.card
+	c.watch.scripts.OnClick()
+	Equal(state.playing,"chocolatebars")
+	c.entries[2].rows[1].text=string.rep("word ",500)
+	c:Select(2)
+	assert(c.limit>0)
+	c.bar:SetValue(72)
+	screen:SetSize(1200,700)
+	f.scripts.OnSizeChanged(f,1200,700)
+	Equal(c.view.offset,72)
+	Equal(state.stops,0)
+	c:Select(3)
+	Equal(c.view.offset,0)
+	Equal(state.stops,1)
+	assert(not state.playing and not c.watch.shown)
+	f.close.scripts.OnClick()
+	assert(not f:IsVisible())
+	screen:SetSize(1800,960)
+	assert(f:Open() and c.index==3 and c.width==1800)
 end)
