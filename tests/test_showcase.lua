@@ -126,8 +126,15 @@ local function browser(lib,locale)
 		return math.ceil(count*self.font*.58/self.w)*(self.font+4)
 	end
 	function methods:SetShown(v) self.shown=v end
-	function methods:Show() self.shown=true end
+	function methods:SetAlpha(a) self.alpha=a end
+	function methods:IsShown() return self.shown end
+	function methods:Show()
+		if self.shown then return end
+		self.shown=true
+		if self.scripts.OnShow then self.scripts.OnShow() end
+	end
 	function methods:Hide()
+		if not self.shown then return end
 		self.shown=false
 		if self.scripts.OnHide then self.scripts.OnHide() end
 	end
@@ -139,7 +146,12 @@ local function browser(lib,locale)
 	for name in ("SetFrameStrata SetToplevel EnableMouse SetVertexColor SetColorTexture ClearAllPoints SetJustifyH SetJustifyV SetWordWrap SetTextColor SetBlendMode SetTexture SetTexCoord EnableMouseWheel SetOrientation SetValueStep SetThumbTexture SetScrollChild SetAutoFocus SetFontObject SetTextInsets SetMinMaxValues Raise ClearFocus"):gmatch("%S+") do methods[name]=noop end
 	local screen=create("Frame")
 	screen:SetSize(1440,900)
+	local window=create("Frame",screen)
+	state.escape=create("Frame",window)
 	local f=lib.NewPortfolioWindow(screen,{
+		window=window,escape=state.escape,
+		reduceMotion=function() return state.reduce end,
+		canEdit=function() return not state.restricted end,
 		host="QuestTogether", locale=locale, title="Portfolio", media="", copy="Copy", loaded="Loaded", hint="Ctrl+C",
 		create=create, isLoaded=function() return false end,
 		play=function(id) state.playing=id end,
@@ -206,4 +218,82 @@ Test("fullscreen portfolio resizes without restarting a film or discarding the r
 	assert(not f:IsVisible())
 	screen:SetSize(1800,960)
 	assert(f:Open() and c.index==3 and c.width==1800)
+end)
+
+Test("portfolio eases once per open, keeps navigation still and stops work after Escape",function()
+	local f,screen,state=browser(Load(),"enUS")
+	local c=f.card
+	local root=c.root
+	local function tick(t) root.scripts.OnUpdate(root,t) end
+	Equal(f.alpha,0)
+	assert(math.abs(root.y*root.scale-8)<.001 and state.escape.shown)
+	tick(.09)
+	Equal(f.alpha,.875)
+	assert(math.abs(root.y*root.scale-1)<.001)
+	screen:SetSize(1920,1080)
+	f.scripts.OnSizeChanged(f,1920,1080)
+	tick(.09)
+	assert(f.alpha==1 and root.y==0 and not root.scripts.OnUpdate)
+	assert(f:Open(1) and c.index==1 and not root.scripts.OnUpdate)
+	c.watch.scripts.OnClick()
+	Equal(state.playing,"QuestTogether")
+	state.escape:Hide()
+	assert(f.shown and not state.playing and c.closing)
+	local stopped=state.stops
+	c.watch.scripts.OnClick()
+	assert(not state.playing and not c:Select(2))
+	tick(.055)
+	Equal(f.alpha,.75)
+	f.close.scripts.OnClick()
+	tick(.055)
+	assert(not root.scripts.OnUpdate and not f.shown and f.alpha==1)
+	Equal(state.stops,stopped)
+	assert(f:Open() and state.escape.shown)
+	tick(.5)
+	assert(not root.scripts.OnUpdate and f.alpha==1)
+end)
+
+Test("portfolio reverses close, honors force-hide and cancels movement on restrictions",function()
+	local f,_,state=browser(Load(),"enUS")
+	local root=f.card.root
+	local function tick(t) root.scripts.OnUpdate(root,t) end
+	tick(.04)
+	local drop=root.y
+	f.close.scripts.OnClick()
+	tick(.05)
+	local partial=f.alpha
+	assert(partial>0 and partial<1 and root.y==drop)
+	assert(f:Open() and f.alpha==partial and root.y==drop)
+	tick(.05)
+	assert(f.alpha>partial and root.y<drop)
+	tick(.18)
+	assert(f.shown and f.alpha==1 and root.y==0 and not root.scripts.OnUpdate)
+	f.close.scripts.OnClick()
+	f:Hide()
+	assert(not root.scripts.OnUpdate and not state.escape.shown and not f.card.closing)
+	assert(f:Open())
+	state.restricted=true
+	tick(.01)
+	assert(f.alpha==1 and not root.scripts.OnUpdate)
+	f.close.scripts.OnClick()
+	assert(not f.shown)
+	state.restricted=false
+	state.reduce=true
+	assert(f:Open() and f.alpha==1 and root.y==0 and not root.scripts.OnUpdate)
+	state.escape:Hide()
+	assert(not f.shown and not root.scripts.OnUpdate)
+end)
+
+Test("portfolio follows Blizzard motion-sickness preferences without polling",function()
+	local calls=0
+	local f=browser(Load({GetCVarBool=function(key)
+		calls=calls+1
+		return key=="CameraReduceUnexpectedMovement"
+	end}),"enUS")
+	assert(f.shown and not f.card.root.scripts.OnUpdate)
+	Equal(calls,2)
+	f.close.scripts.OnClick()
+	assert(not f.shown and not f.card.root.scripts.OnUpdate)
+	local restricted=browser(Load({GetCVarBool=function() error("restricted") end}),"enUS")
+	assert(not restricted.card.root.scripts.OnUpdate)
 end)

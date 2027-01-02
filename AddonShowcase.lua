@@ -186,7 +186,7 @@ local function navigation(self,opts)
 	local ruleTop = line(root,0,0,1,1,rule)
 	self.heading = label(root,20,ink,opts.title)
 	self.close = button(create,root,0,0,1,1,function()
-		if opts.dismiss then opts.dismiss() else (opts.window or root):Hide() end
+		if self.Exit then self:Exit() elseif opts.dismiss then opts.dismiss() else (opts.window or root):Hide() end
 	end)
 	local close = label(self.close,16,ink,Lib.VideoTranslator(opts.locale)("Close"),"CENTER")
 	for i, item in ipairs(self.entries) do
@@ -478,7 +478,7 @@ function Lib.CreateAddonPortfolio(parent, opts)
 	local root = opts.create("Frame",parent)
 	local self = {root=root, entries=entries, buttons={}, rows={}, first=1, limit=0}
 	local function allowed()
-		return root:IsVisible() and Lib.CanMutateOwnedRegion(root) and (not opts.canEdit or opts.canEdit())
+		return not self.closing and root:IsVisible() and Lib.CanMutateOwnedRegion(root) and (not opts.canEdit or opts.canEdit())
 	end
 	fill(root,paper)
 	navigation(self,opts)
@@ -506,7 +506,7 @@ function Lib.CreateAddonPortfolio(parent, opts)
 	end
 	function self:Select(index)
 		local item = self.entries[index]
-		if not item then return false end
+		if self.closing or not item then return false end
 		self:ClearFocus()
 		if self.current ~= item and self.current then opts.stop() end
 		self.current, self.index = item,index
@@ -540,9 +540,100 @@ function Lib.CreateAddonPortfolio(parent, opts)
 		opts.stop()
 	end
 	local owner = opts.window or root
-	owner:SetScript("OnHide",function() self:Suspend() end)
+	owner:SetScript("OnHide",function()
+		if self.Hidden then self:Hidden() else self:Suspend() end
+	end)
 	self:Layout(opts.width or Lib.portfolioWidth,opts.height or Lib.portfolioHeight)
 	return self
+end
+
+-- Sample the client's motion-sickness preference only at transition boundaries.
+-- Hosts can additionally opt out with their own accessibility settings.
+local function instant(opts)
+	if opts.reduceMotion and opts.reduceMotion() then return true end
+	if opts.canEdit and not opts.canEdit() then return true end
+	if type(GetCVarBool)=="function" then
+		local ok,reduce = pcall(GetCVarBool,"CameraReduceUnexpectedMovement")
+		if not ok or not Lib.CanAccess(reduce) then return true end
+		if reduce then
+			local read,center = pcall(GetCVarBool,"CameraKeepCharacterCentered")
+			return not read or not Lib.CanAccess(center) or not center
+		end
+	end
+	return false
+end
+
+-- Only the reader rises. Keep the full-screen backing and hit area anchored.
+-- No per-frame work survives a transition or an external hide.
+local function transitions(frame,card,opts)
+	local root,escape,dismiss = card.root,opts.escape,opts.dismiss
+	local alpha,drop = 1,0
+	local elapsed,fromAlpha,fromDrop
+	local function paint(value,offset)
+		if alpha~=value then frame:SetAlpha(value); alpha=value end
+		if drop~=offset then
+			drop=offset
+			local scale = card.layout.scale
+			root:SetPoint("TOPLEFT",frame,"TOPLEFT",(opts.x or 0)/scale,-((opts.y or 0)+drop)/scale)
+		end
+	end
+	local function reset()
+		root:SetScript("OnUpdate",nil)
+		elapsed,card.closing=nil,nil
+		paint(1,0)
+	end
+	local function hide()
+		root:SetScript("OnUpdate",nil)
+		if dismiss then dismiss() else frame:Hide() end
+	end
+	local function advance(_,delta)
+		if not elapsed then return end
+		if opts.canEdit and not opts.canEdit() then
+			if card.closing then hide() else reset() end
+			return
+		end
+		elapsed=elapsed+delta
+		local t=min(1,elapsed/(card.closing and .11 or .18))
+		if t==1 then
+			if card.closing then hide() else reset() end
+		elseif card.closing then
+			paint(fromAlpha*(1-t*t),fromDrop)
+		else
+			local remaining=(1-t)^3
+			paint(1-(1-fromAlpha)*remaining,fromDrop*remaining)
+		end
+	end
+	local function start()
+		elapsed,fromAlpha,fromDrop=0,alpha,drop
+		root:SetScript("OnUpdate",advance)
+	end
+	function card:Enter()
+		if instant(opts) then reset(); return end
+		if not self.closing then paint(0,8) end
+		self.closing=nil
+		start()
+	end
+	function card:Exit()
+		if self.closing or not frame:IsVisible() then return end
+		if alpha==0 or instant(opts) then hide(); return end
+		self.closing=true
+		self:Suspend()
+		start()
+	end
+	function card:Hidden()
+		if escape then escape:Hide() end
+		if not self.closing then self:Suspend() end
+		reset()
+	end
+	if escape then
+		-- CloseSpecialWindows hides its registered frame synchronously. A
+		-- separate owned child lets the window finish fading without a key hook.
+		escape:Hide()
+		escape:SetScript("OnHide",function()
+			if not escape:IsShown() and frame:IsVisible() then card:Exit() end
+		end)
+		frame:SetScript("OnShow",function() escape:Show() end)
+	end
 end
 
 -- A full-screen child follows UIParent through resolution and UI scale changes.
@@ -557,6 +648,7 @@ function Lib.NewPortfolioWindow(parent, opts)
 	fill(frame,paper)
 	opts.window,opts.width,opts.height=frame,parent:GetWidth(),parent:GetHeight()
 	local card = Lib.CreateAddonPortfolio(frame,opts)
+	transitions(frame,card,opts)
 	frame.card, frame.title, frame.copy, frame.close = card,card.heading,card.copy,card.close
 	function frame:LayoutManagedWindow()
 		return card:Layout(parent:GetWidth(),parent:GetHeight())
@@ -567,7 +659,9 @@ function Lib.NewPortfolioWindow(parent, opts)
 	function frame:Open(index)
 		if index and not card.entries[index] then return false end
 		if not self:LayoutManagedWindow() then return false end
+		if not self:IsVisible() or card.closing then card:Enter() end
 		self:Show()
+		if opts.escape then opts.escape:Show() end
 		self:Raise()
 		return card:Refresh(index)
 	end
