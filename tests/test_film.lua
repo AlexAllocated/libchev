@@ -124,3 +124,53 @@ Test("patch notes show a silent clickable poster above the article",function()
 	b:OnClick()
 	Equal(played,1)
 end)
+
+Test("tiled reels gate sound on sheets, change tracks together and release only their own handles", function()
+	local ready, now, calls, stopped, volume, cc = false, 0, {}, {}
+	local function create()
+		local f = {}
+		f.CreateTexture, f.CreateFontString = create, create
+		function f:GetFrameLevel() return 4 end
+		function f:IsObjectLoaded() return ready end
+		function f:GetStringWidth() return 20 end
+		function f:GetStringHeight() return 10 end
+		function f:SetScript(k,v) self[k] = v end
+		function f:SetText(v) self.text = v end
+		function f:Show() self.shown = true end
+		function f:Hide() self.shown = false end
+		return setmetatable(f, {__index=function(_, k) if k:match("^Set") or k=="ClearAllPoints" then return function() end end end})
+	end
+	local api = {
+		GetTime=function() return now end,
+		PlayAudioFile=function(path) calls[#calls+1]=path; return true,#calls end,
+		StopAudioFile=function(id) stopped[#stopped+1]=id end,
+	}
+	local reel = {
+		picture={width=20,height=20,fps=2,frames=8,cell=4,tiles="ABAAAABBAA",images={"ABABAAB"},
+			timeline={{0,0,{1,0,0,1,1}},{2,0},{4,0,{1,2,3,2,2}}},
+			roles={enUS={1},frFR={1}},pages={{"Sprite",2,2}},localePages={enUS={1},frFR={1}}},
+		captions={enUS={{0,2,"Hello"}},frFR={{0,2,"Salut"}}},
+		audio={prefixes={enUS="a-",frFR="b-"},duration=4,levels=2,ticksPerSecond=2,maxClipTicks=2},
+	}
+	local p = Load().NewTiledVideoPlayer({create=create,media="Host\\",audioAPI=api,locale="deDE",
+		onVolume=function(v) volume=v end,onSubtitles=function(v) cc=v end},reel)
+	local stage = p:CreateStage({})
+	local regions = stage.picture.slots[1].active
+	Equal(stage.captionLabel.text,"Hello")
+	p:Play(); stage.advance()
+	Equal(#calls,0)
+	ready=true; stage.advance()
+	Equal(calls[1],"Host\\CommercialAudio\\enUS\\a-2-CommercialScore.ogg")
+	p:SetFilmLocale("frFR"); stage.advance()
+	Equal(stopped[1],1); Equal(stage.captionLabel.text,"Salut")
+	Equal(calls[2],"Host\\CommercialAudio\\frFR\\b-2-CommercialScore.ogg")
+	p:Seek(1.4); stage.advance()
+	assert(not stage.picture.slots[1].shown)
+	Equal(calls[3],"Host\\CommercialAudio\\frFR\\b-2-003.ogg")
+	now=.5; stage.advance()
+	assert(stage.picture.slots[1].shown and regions==stage.picture.slots[1].active)
+	Equal(calls[4],"Host\\CommercialAudio\\frFR\\b-2-004.ogg")
+	p:Volume(0); p:Subtitles(false); p:Stop()
+	Equal(volume,0); Equal(cc,false); Equal(#stopped,4)
+	assert(not stage.OnUpdate and not stage.captionBand.shown)
+end)

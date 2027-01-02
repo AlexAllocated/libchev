@@ -33,6 +33,7 @@ Libs\libchev\PortfolioCatalog.lua
 Libs\libchev\PortfolioFilms.lua
 Libs\libchev\Presets.lua
 Libs\libchev\VideoPlayer.lua
+Libs\libchev\TiledFilm.lua
 Libs\libchev\ReleaseFilm.lua
 Libs\libchev\SelfTests.lua
 Core.lua
@@ -45,13 +46,17 @@ local log = LibChev.NewLog()
 LibChev.AppendLog(log, "Addon initialized", "CORE")
 ```
 
-The core exports `VERSION = "1.13.0"` and `API_VERSION = 1`. Optional modules extend only that same private object. Never load the library via a separate addon or publish the object in a global registry. Different embedded versions may coexist in either addon load order.
+The core exports `VERSION = "1.14.0"` and `API_VERSION = 1`. Optional modules extend only that same private object. Never load the library via a separate addon or publish the object in a global registry. Different embedded versions may coexist in either addon load order.
 
 ## More Addons by Chev
 
 Use `NewPortfolioWindow(UIParent, options)` or embed `CreateAddonPortfolio(parent, options)` at x,y inside a managed dialog. Provide the host ID, locale, UI factory, loaded-state adapter, localized title, loaded, copy and hint labels, local media directory, play and stop callbacks. Standalone hosts can pass a named frame in `options.window` and register it in `UISpecialFrames` for Escape. Use `PortfolioCinema` for the standard player. Keep the window and player local to each host. Open on the first other project and keep explicit selections on reopen. The project list pages independently of the article. Adding a listing requires an ID, command and slug in AddonShowcase.lua, a spec and localized articles in PortfolioCatalog.lua and a local icon. Omit poster and duration for projects without a film.
 
-Only the explicitly requested film creates its timeline and player. To refresh local assets run `python3 scripts/portfolio.py --quest-master /path/to/approved/master.mp4` in this sibling checkout. This exports stills, local reel factories and a hashed inventory. QT uses its existing localized ChocolateBars player. Other hosts export the approved English picture, captions and one volume mix from the QT renderer. ChocolateBars supplies its existing QuestTogether reel to the shared player. Keep these independent from release films. Do not include MP4s in game packages.
+Only the explicitly requested film creates its timeline and player. To refresh local assets run `python3 scripts/portfolio.py --quest-master /path/to/approved/master.mp4` in this sibling checkout. This exports stills, local reel factories and a hashed inventory. All hosts use the same LibChev tiled player. QT supplies its localized sheets, captions, volume mixes and saved preferences. Other hosts include only the English data and one mix. The Lua 5.1 exporter reads the three generated data files, remaps referenced sprites and tiles and never reads feature code.
+
+Use a trailing backslash on the host-local media directory in options.media. Supply options.audioAPI, locale and optional onVolume and onSubtitles callbacks to NewTiledVideoPlayer(options, reel). The reel contains picture, audio and captions tables. SetFilmLocale switches all three tracks together and falls back to enUS.
+
+ChocolateBars supplies its existing QuestTogether reel to the shared player. Keep these independent from release films. Do not include MP4s in game packages.
 
 ### Legacy single cards and other optional components
 

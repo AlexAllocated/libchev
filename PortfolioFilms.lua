@@ -130,14 +130,9 @@ local function playerFor(id,env)
 	assert(id=="chocolatebars","Missing portfolio film")
 	options.title="ChocolateBars"
 	if env.chocolate then return env.chocolate(options) end
-	-- A self-contained export of the tiled commercial. Never write to the
-	-- featured addon's namespace, even when the two are loaded together.
-	local adapter={LibChev=Lib, API=env.audio or audio()}
-	function adapter:CallOwnedUI(region,method,...) return region[method](region,...) end
-	function adapter:CreateOwnedUIFrame(_,...) return env.create(...) end
-	function adapter:CanMutateOwnedUI(region) return Lib.CanMutateOwnedRegion(region) end
-	function adapter:SafeToNumber(value) return tonumber(value) end
-	return host.newChocolateBarsDemo(options,adapter)
+	options.media = Lib.portfolioMedia.."BarFilm\\"
+	options.locale, options.audioAPI = env.locale, env.audio or audio()
+	return Lib.NewTiledVideoPlayer(options, host.chocolateBarsReel())
 end
 
 function Lib.PortfolioCinema(parent,env)
