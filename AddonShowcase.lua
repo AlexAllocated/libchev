@@ -473,9 +473,9 @@ local function actions(self,opts,allowed)
 	end)
 end
 
-function Lib.CreateAddonPortfolio(parent, opts)
+function Lib.CreateAddonPortfolio(parent, opts, viewport)
 	local entries = Lib.Portfolio(opts.locale)
-	local root = opts.create("Frame",parent)
+	local root = opts.create("Frame",viewport or parent)
 	local self = {root=root, entries=entries, buttons={}, rows={}, first=1, limit=0}
 	local function allowed()
 		return not self.closing and root:IsVisible() and Lib.CanMutateOwnedRegion(root) and (not opts.canEdit or opts.canEdit())
@@ -496,6 +496,7 @@ function Lib.CreateAddonPortfolio(parent, opts)
 		self.layout = g
 		root:SetScale(g.scale)
 		place(root,parent,(opts.x or 0)/g.scale,(opts.y or 0)/g.scale,g.w,g.h)
+		if self.LayoutReveal then self:LayoutReveal() end
 		self:LayoutNavigation(g)
 		self:LayoutActions(g)
 		if self.current then
@@ -563,59 +564,105 @@ local function instant(opts)
 	return false
 end
 
--- Only the reader rises. Keep the full-screen backing and hit area anchored.
--- No per-frame work survives a transition or an external hide.
-local function transitions(frame,card,opts)
-	local root,escape,dismiss = card.root,opts.escape,opts.dismiss
-	local alpha,drop = 1,0
-	local elapsed,fromAlpha,fromDrop
-	local function paint(value,offset)
-		if alpha~=value then frame:SetAlpha(value); alpha=value end
-		if drop~=offset then
-			drop=offset
-			local scale = card.layout.scale
-			root:SetPoint("TOPLEFT",frame,"TOPLEFT",(opts.x or 0)/scale,-((opts.y or 0)+drop)/scale)
+-- Two edges share one centered frame. Each has a warm bevel, a narrow
+-- highlight and a soft falloff on both sides. No textures are loaded on disk.
+local function goldEdges(frame,create)
+	local edges = create("Frame",frame)
+	edges:SetPoint("CENTER",frame,"CENTER",0,0)
+	edges:SetFrameLevel(frame:GetFrameLevel()+8)
+	edges:Hide()
+	local function strip(side,height,offset,r,g,b,a)
+		local t=image(edges)
+		t:SetPoint("LEFT",edges,side.."LEFT",0,offset)
+		t:SetPoint("RIGHT",edges,side.."RIGHT",0,offset)
+		t:SetHeight(height)
+		t:SetColorTexture(r,g,b,a)
+		return t
+	end
+	for _,side in ipairs({"TOP","BOTTOM"}) do
+		for sign=-1,1,2 do
+			local glow=strip(side,12,sign*6,1,.53,.12,.09)
+			if glow.SetGradient and CreateColor then
+				local clear,lit=CreateColor(1,.46,.06,0),CreateColor(1,.62,.16,.32)
+				glow:SetColorTexture(1,1,1,1)
+				if sign==1 then glow:SetGradient("VERTICAL",lit,clear)
+				else glow:SetGradient("VERTICAL",clear,lit) end
+			end
 		end
+		strip(side,3,0,1,.65,.18,.72)
+		strip(side,1.25,0,1,.94,.68,1)
+	end
+	return edges
+end
+
+-- Keep the reader anchored to the full screen. Only its clipping parent and
+-- the gold edges change size. Both directions traverse the same curve, so a
+-- reversal starts at the exact visible position even during the line draw.
+local function transitions(frame,card,opts,viewport)
+	local root,escape,dismiss = card.root,opts.escape,opts.dismiss
+	local shade=fill(frame,{.02,.028,.052})
+	local edges=goldEdges(frame,opts.create)
+	card.viewport,card.edges=viewport,edges
+	local position=1
+	local function immediate()
+		return not viewport.SetClipsChildren or instant(opts)
+	end
+	function card:LayoutReveal()
+		local w,h=self.width,self.height
+		if position==1 and not self.closing then
+			viewport:SetSize(w,h)
+			viewport:SetAlpha(1)
+			edges:Hide()
+			shade:Hide()
+			return
+		end
+		-- Draw the line for 105 ms, then ease the two halves apart over 245 ms.
+		local draw=min(1,position/.30)
+		local t=max(0,(position-.30)/.70)
+		local gap=h*(1-(1-t)^3*(1+3*t))
+		local span=w*draw*(2-draw)
+		viewport:SetSize(w,max(1,gap))
+		viewport:SetAlpha(min(1,gap))
+		edges:SetSize(max(1,span),max(1.25,gap))
+		edges:SetAlpha(min(1,position/.09,(1-position)/.25))
+		shade:SetAlpha(.62*min(1,position/.22))
 	end
 	local function reset()
 		root:SetScript("OnUpdate",nil)
-		elapsed,card.closing=nil,nil
-		paint(1,0)
+		position,card.closing=1,nil
+		if viewport.SetClipsChildren then viewport:SetClipsChildren(false) end
+		card:LayoutReveal()
 	end
 	local function hide()
 		root:SetScript("OnUpdate",nil)
 		if dismiss then dismiss() else frame:Hide() end
 	end
 	local function advance(_,delta)
-		if not elapsed then return end
 		if opts.canEdit and not opts.canEdit() then
 			if card.closing then hide() else reset() end
 			return
 		end
-		elapsed=elapsed+delta
-		local t=min(1,elapsed/(card.closing and .11 or .18))
-		if t==1 then
-			if card.closing then hide() else reset() end
-		elseif card.closing then
-			paint(fromAlpha*(1-t*t),fromDrop)
-		else
-			local remaining=(1-t)^3
-			paint(1-(1-fromAlpha)*remaining,fromDrop*remaining)
-		end
+		position=position+delta/(card.closing and -.22 or .35)
+		if position<=.000001 and card.closing then hide()
+		elseif position>=.999999 and not card.closing then reset()
+		else card:LayoutReveal() end
 	end
 	local function start()
-		elapsed,fromAlpha,fromDrop=0,alpha,drop
+		viewport:SetClipsChildren(true)
+		edges:Show()
+		shade:Show()
+		card:LayoutReveal()
 		root:SetScript("OnUpdate",advance)
 	end
 	function card:Enter()
-		if instant(opts) then reset(); return end
-		if not self.closing then paint(0,8) end
+		if immediate() then reset(); return end
+		if not self.closing then position=0 end
 		self.closing=nil
 		start()
 	end
 	function card:Exit()
 		if self.closing or not frame:IsVisible() then return end
-		if alpha==0 or instant(opts) then hide(); return end
+		if position==0 or immediate() then hide(); return end
 		self.closing=true
 		self:Suspend()
 		start()
@@ -625,6 +672,7 @@ local function transitions(frame,card,opts)
 		if not self.closing then self:Suspend() end
 		reset()
 	end
+	reset()
 	if escape then
 		-- CloseSpecialWindows hides its registered frame synchronously. A
 		-- separate owned child lets the window finish fading without a key hook.
@@ -645,10 +693,12 @@ function Lib.NewPortfolioWindow(parent, opts)
 	frame:SetToplevel(true)
 	frame:EnableMouse(true)
 	frame:SetAllPoints(parent)
-	fill(frame,paper)
+	local viewport=opts.create("Frame",frame)
+	viewport:SetPoint("CENTER",frame,"CENTER",0,0)
+	fill(viewport,paper)
 	opts.window,opts.width,opts.height=frame,parent:GetWidth(),parent:GetHeight()
-	local card = Lib.CreateAddonPortfolio(frame,opts)
-	transitions(frame,card,opts)
+	local card = Lib.CreateAddonPortfolio(frame,opts,viewport)
+	transitions(frame,card,opts,viewport)
 	frame.card, frame.title, frame.copy, frame.close = card,card.heading,card.copy,card.close
 	function frame:LayoutManagedWindow()
 		return card:Layout(parent:GetWidth(),parent:GetHeight())

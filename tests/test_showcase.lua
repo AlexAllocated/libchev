@@ -101,7 +101,7 @@ end)
 
 -- Exercise full screen geometry with owned mock regions. Width-dependent
 -- font measurements model wrapping, including long localized paragraphs.
-local function browser(lib,locale)
+local function browser(lib,locale,noClip)
 	local state = {stops=0,created=0}
 	local function noop() end
 	local methods = {}
@@ -112,7 +112,13 @@ local function browser(lib,locale)
 	function methods:CreateTexture() return create("Texture",self) end
 	function methods:CreateFontString() return create("FontString",self) end
 	function methods:SetScript(name,fn) self.scripts[name]=fn end
-	function methods:SetPoint(_,_,_,x,y) self.x,self.y=x,-y end
+	function methods:SetPoint(_,anchor,_,x,y) self.anchor,self.x,self.y=anchor,x,-y end
+	function methods:SetHeight(h) self.h=h end
+	function methods:GetFrameLevel() return self.level or 1 end
+	function methods:SetFrameLevel(level) self.level=level end
+	if not noClip then
+		function methods:SetClipsChildren(v) self.clips=v end
+	end
 	function methods:SetAllPoints(target) self.all=target end
 	function methods:SetScale(scale) self.scale=scale end
 	function methods:SetSize(w,h) self.w,self.h=w,h end
@@ -220,68 +226,116 @@ Test("fullscreen portfolio resizes without restarting a film or discarding the r
 	assert(f:Open() and c.index==3 and c.width==1800)
 end)
 
-Test("portfolio eases once per open, keeps navigation still and stops work after Escape",function()
+Test("portfolio reveals a full-sized reader, resizes during the split and closes via Escape",function()
 	local f,screen,state=browser(Load(),"enUS")
 	local c=f.card
-	local root=c.root
+	local root,clip,edges=c.root,c.viewport,c.edges
 	local function tick(t) root.scripts.OnUpdate(root,t) end
-	Equal(f.alpha,0)
-	assert(math.abs(root.y*root.scale-8)<.001 and state.escape.shown)
+	assert(root.parent==clip and root.anchor==f and root.y==0)
+	assert(state.escape.shown and edges.shown and edges.alpha==0 and clip.clips and clip.alpha==0)
+	local created,w,h=state.created,root.w,root.h
+	tick(.0525)
+	assert(edges.w>0 and edges.w<c.width and edges.alpha==1 and clip.alpha==0)
+	tick(.0525)
+	assert(edges.w==c.width and clip.h==1)
 	tick(.09)
-	Equal(f.alpha,.875)
-	assert(math.abs(root.y*root.scale-1)<.001)
+	assert(clip.h>1 and clip.h<c.height and edges.h==clip.h and clip.alpha==1)
+	assert(root.y==0 and root.w==w and root.h==h)
+	local gap=clip.h/c.height
 	screen:SetSize(1920,1080)
 	f.scripts.OnSizeChanged(f,1920,1080)
-	tick(.09)
-	assert(f.alpha==1 and root.y==0 and not root.scripts.OnUpdate)
+	assert(edges.w==1920 and clip.w==1920 and math.abs(clip.h/1080-gap)<.0001)
+	tick(.12)
+	assert(edges.shown and edges.alpha>0 and edges.alpha<1 and clip.h>1000)
+	tick(.035)
+	assert(clip.h==1080 and not clip.clips and not edges.shown and not root.scripts.OnUpdate)
 	assert(f:Open(1) and c.index==1 and not root.scripts.OnUpdate)
 	c.watch.scripts.OnClick()
 	Equal(state.playing,"QuestTogether")
 	state.escape:Hide()
-	assert(f.shown and not state.playing and c.closing)
+	assert(f.shown and not state.playing and c.closing and edges.shown and clip.clips)
 	local stopped=state.stops
 	c.watch.scripts.OnClick()
 	assert(not state.playing and not c:Select(2))
-	tick(.055)
-	Equal(f.alpha,.75)
+	tick(.11)
+	assert(clip.h>1 and clip.h<1080 and edges.h==clip.h and edges.alpha==1 and edges.shown)
 	f.close.scripts.OnClick()
-	tick(.055)
-	assert(not root.scripts.OnUpdate and not f.shown and f.alpha==1)
+	tick(.08)
+	assert(clip.alpha==0 and edges.w<1920 and edges.w>1 and f.shown)
+	tick(.03)
+	assert(not root.scripts.OnUpdate and not f.shown and clip.alpha==1 and not edges.shown)
 	Equal(state.stops,stopped)
 	assert(f:Open() and state.escape.shown)
 	tick(.5)
-	assert(not root.scripts.OnUpdate and f.alpha==1)
+	assert(not root.scripts.OnUpdate and clip.alpha==1 and not clip.clips)
+	Equal(state.created,created)
 end)
 
-Test("portfolio reverses close, honors force-hide and cancels movement on restrictions",function()
+Test("portfolio reverses during either phase and cancels cleanly on forced hide and restrictions",function()
 	local f,_,state=browser(Load(),"enUS")
-	local root=f.card.root
+	local c=f.card
+	local root,clip,edges=c.root,c.viewport,c.edges
 	local function tick(t) root.scripts.OnUpdate(root,t) end
-	tick(.04)
-	local drop=root.y
+	tick(.05)
 	f.close.scripts.OnClick()
+	tick(.01)
+	local span=edges.w
+	assert(span<c.width and f:Open() and edges.w==span)
+	tick(.16)
+	assert(edges.w==c.width and clip.h>1)
+	f.close.scripts.OnClick()
+	tick(.025)
+	local partial=clip.h
+	assert(partial>1 and partial<c.height and edges.h==partial)
+	assert(f:Open() and clip.h==partial and edges.h==partial)
 	tick(.05)
-	local partial=f.alpha
-	assert(partial>0 and partial<1 and root.y==drop)
-	assert(f:Open() and f.alpha==partial and root.y==drop)
-	tick(.05)
-	assert(f.alpha>partial and root.y<drop)
-	tick(.18)
-	assert(f.shown and f.alpha==1 and root.y==0 and not root.scripts.OnUpdate)
+	assert(clip.h>partial and root.y==0)
+	tick(.35)
+	assert(f.shown and clip.h==c.height and not root.scripts.OnUpdate)
 	f.close.scripts.OnClick()
 	f:Hide()
-	assert(not root.scripts.OnUpdate and not state.escape.shown and not f.card.closing)
+	assert(not root.scripts.OnUpdate and not state.escape.shown and not c.closing and not edges.shown)
 	assert(f:Open())
 	state.restricted=true
 	tick(.01)
-	assert(f.alpha==1 and not root.scripts.OnUpdate)
+	assert(clip.alpha==1 and not clip.clips and not root.scripts.OnUpdate)
 	f.close.scripts.OnClick()
 	assert(not f.shown)
 	state.restricted=false
 	state.reduce=true
-	assert(f:Open() and f.alpha==1 and root.y==0 and not root.scripts.OnUpdate)
+	assert(f:Open() and clip.alpha==1 and root.y==0 and not root.scripts.OnUpdate)
 	state.escape:Hide()
 	assert(not f.shown and not root.scripts.OnUpdate)
+	local fallback=browser(Load(),"enUS",true)
+	assert(not fallback.card.root.scripts.OnUpdate and fallback.card.viewport.alpha==1)
+	fallback.close.scripts.OnClick()
+	assert(not fallback.shown)
+end)
+
+Test("portfolio aperture advances once per frame at the same speed and never scales the content",function()
+	for _,fps in ipairs({15,30,60,144,240}) do
+		local f,_,state=browser(Load(),"enUS")
+		local c=f.card
+		local root,clip,edges=c.root,c.viewport,c.edges
+		local w,h,scale,created=root.w,root.h,root.scale,state.created
+		for _,duration in ipairs({.35,.22}) do
+			local opening=duration==.35
+			if not opening then f.close.scripts.OnClick() end
+			local ticks,previous=0,clip.h
+			while root.scripts.OnUpdate do
+				ticks=ticks+1
+				assert(ticks<=math.ceil(duration*fps))
+				root.scripts.OnUpdate(root,1/fps)
+				assert(root.w==w and root.h==h and root.scale==scale and root.y==0)
+				if f.shown then
+					assert((opening and clip.h>=previous) or (not opening and clip.h<=previous))
+					previous=clip.h
+				end
+			end
+			assert(ticks==math.ceil(duration*fps) and f.shown==opening)
+			assert(not edges.shown and not clip.clips and state.created==created)
+		end
+	end
 end)
 
 Test("portfolio follows Blizzard motion-sickness preferences without polling",function()
